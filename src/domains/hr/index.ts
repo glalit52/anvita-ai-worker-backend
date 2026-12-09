@@ -155,6 +155,12 @@ for e in t.get("employees") or []:
         "ee_esi": ee_esi, "er_esi": er_esi, "pt": pt, "tds": tds, "regime": regime, "other_deductions": other_ded, "net_pay": net,
     })
 
+# Recent joiners active in the HRMS (Darwinbox) but absent from this payroll input.
+in_payroll = {str(e.get("emp_id")) for e in t.get("employees") or []}
+for h in (steps.get("d1") or {}).get("employees") or []:
+    if str(h.get("employee_id")) not in in_payroll and str(h.get("status") or "active").lower() in ("active", "1", "true"):
+        anomalies.append({"emp_id": h.get("employee_id"), "name": h.get("name"), "type": "Joiner missing from payroll", "severity": "high", "detail": f"Joined {h.get('date_of_joining')} ({h.get('department')}) and active in the HRMS, but not in this payroll input"})
+
 df = pd.DataFrame(rows)
 an = pd.DataFrame(anomalies) if anomalies else pd.DataFrame(columns=["emp_id", "name", "type", "severity", "detail"])
 # EPFO ECR 2.0 text (UAN#~#Name#~#Gross#~#EPF wages#~#EPS wages#~#EDLI wages#~#EE share#~#EPS#~#ER EPF#~#NCP days#~#Refund).
@@ -272,7 +278,7 @@ min_years = float(t.get("gratuity_min_years_fixed_term", 1) if etype == "fixed_t
 exempt_reason = reason in ("death", "disablement")
 eligible = exempt_reason or years >= min_years
 notes = []
-if not eligible and years == min_years - 1 and months >= 8:
+if not eligible and etype != "fixed_term" and years == min_years - 1 and months >= 8:
     notes.append("Service is just short of the gratuity threshold; courts have counted ~240 days in the final year in some cases — counsel to confirm.")
 GRAT_CAP = num(t.get("gratuity_cap"), 2000000)
 gratuity = min(round(15 / 26 * basic_da * grat_years), GRAT_CAP) if eligible else 0
@@ -604,18 +610,19 @@ export const hrPack: DomainPack = {
   },
   templates: [
     tpl(
-      { id: "tpl-hr-payroll-precheck", name: "Payroll Pre-check & Statutory Computation", description: "Before payroll is released: prorate LOP, compute PF, ESI, PT and TDS in code, flag joiners without UAN, salary jumps, negative net pay and bank changes, and hand the payroll head a register, ECR text and ESI sheet to approve. No money moves.", emoji: "🧾", color: C, category: CAT, apps: ["slack"], interaction: "queue", popular: true },
+      { id: "tpl-hr-payroll-precheck", name: "Payroll Pre-check & Statutory Computation", description: "Before payroll is released: prorate LOP, compute PF, ESI, PT and TDS in code, flag joiners without UAN or missing from payroll, salary jumps, negative net pay and bank changes, and hand the payroll head a register, ECR text and ESI sheet to approve. No money moves.", emoji: "🧾", color: C, category: CAT, apps: ["darwinbox", "slack"], interaction: "queue", popular: true },
       {
         trigger: "Payroll inputs uploaded",
         instructions: "You support the payroll head. Computation is done in code from the inputs; you explain anomalies plainly and never change numbers. Filing and payment happen on the EPFO, ESIC and state portals, and salary release in the bank portal, by the payroll team after approval.",
         nodes: [
           { id: "t1", kind: "trigger", title: "Payroll inputs received", subtitle: "Employee master + attendance + pay components", at: [1, 0], config: { triggerType: "queue" } },
-          { id: "c1", kind: "code", title: "Compute statutory & flag anomalies", subtitle: "PF · ESI · PT · TDS (rates are inputs)", appId: "sandbox", at: [1, 1], config: { language: "python", code: PAYROLL_CODE } },
-          { id: "a1", kind: "agent", title: "Explain anomalies", subtitle: "For the payroll head", at: [1, 2], config: { model: "Balanced (Sonnet)", instructions: "From the computed register summary and anomaly list, write a short brief for the payroll head: totals, then each high-severity anomaly with the employee, what to check and who should fix it. Do not recompute or alter any figure. Max 12 lines." } },
-          { id: "ap1", kind: "approval", title: "Payroll head approves register", subtitle: "Payroll head · 24h", at: [1, 3], config: { approvers: "Payroll head", timeout: "24h", onTimeout: "reject", risk: "high", preview: { Month: "{{ steps.c1.month }}", Employees: "{{ steps.c1.employees }}", "Gross": "{{ inr(steps.c1.gross) }}", "Net pay": "{{ inr(steps.c1.net) }}", "PF (EE+ER)": "{{ inr(steps.c1.pf_total) }}", "ESI (EE+ER)": "{{ inr(steps.c1.esi_total) }}", "PT": "{{ inr(steps.c1.pt_total) }}", "TDS": "{{ inr(steps.c1.tds_total) }}", "Anomalies (high)": "{{ steps.c1.anomalies }} ({{ steps.c1.high_severity }})" } } },
-          { id: "s1", kind: "send", title: "Notify #payroll", subtitle: "Slack", appId: "slack", at: [1, 4], config: { channel: "slack", to: "#payroll", message: "*Payroll {{ steps.c1.month }} approved* — {{ steps.c1.employees }} employees, net {{ inr(steps.c1.net) }}. ECR members: {{ steps.c1.ecr_members }}. Release salaries from the bank portal and file the ECR / ESI on the EPFO and ESIC portals by the 15th.\n{{ steps.a1.text }}" } },
+          { id: "d1", kind: "tool", title: "Recent joiners in HRMS", subtitle: "darwinbox.employees.search", appId: "darwinbox", at: [1, 1], config: { action: "darwinbox.employees.search", "input.joined_after": "{{ days_ago(60) }}" } },
+          { id: "c1", kind: "code", title: "Compute statutory & flag anomalies", subtitle: "PF · ESI · PT · TDS (rates are inputs)", appId: "sandbox", at: [1, 2], config: { language: "python", code: PAYROLL_CODE } },
+          { id: "a1", kind: "agent", title: "Explain anomalies", subtitle: "For the payroll head", at: [1, 3], config: { model: "Balanced (Sonnet)", instructions: "From the computed register summary and anomaly list, write a short brief for the payroll head: totals, then each high-severity anomaly with the employee, what to check and who should fix it. Do not recompute or alter any figure. Max 12 lines." } },
+          { id: "ap1", kind: "approval", title: "Payroll head approves register", subtitle: "Payroll head · 24h", at: [1, 4], config: { approvers: "Payroll head", timeout: "24h", onTimeout: "reject", risk: "high", preview: { Month: "{{ steps.c1.month }}", Employees: "{{ steps.c1.employees }}", "Gross": "{{ inr(steps.c1.gross) }}", "Net pay": "{{ inr(steps.c1.net) }}", "PF (EE+ER)": "{{ inr(steps.c1.pf_total) }}", "ESI (EE+ER)": "{{ inr(steps.c1.esi_total) }}", "PT": "{{ inr(steps.c1.pt_total) }}", "TDS": "{{ inr(steps.c1.tds_total) }}", "Anomalies (high)": "{{ steps.c1.anomalies }} ({{ steps.c1.high_severity }})" } } },
+          { id: "s1", kind: "send", title: "Notify #payroll", subtitle: "Slack", appId: "slack", at: [1, 5], config: { channel: "slack", to: "#payroll", message: "*Payroll {{ steps.c1.month }} approved* — {{ steps.c1.employees }} employees, net {{ inr(steps.c1.net) }}. ECR members: {{ steps.c1.ecr_members }}. Release salaries from the bank portal and file the ECR / ESI on the EPFO and ESIC portals by the 15th.\n{{ steps.a1.text }}" } },
         ],
-        edges: [e("t1", "c1"), e("c1", "a1"), e("a1", "ap1"), e("ap1", "s1", "approved")],
+        edges: [e("t1", "d1"), e("d1", "c1"), e("c1", "a1"), e("a1", "ap1"), e("ap1", "s1", "approved")],
       },
     ),
     tpl(
