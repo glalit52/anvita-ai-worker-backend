@@ -26,12 +26,14 @@ const DAY = 86400_000;
 // note→company 190, line item→deal 20.
 const NOTE_ASSOC: Record<string, number> = { deal_id: 214, contact_id: 202, company_id: 190 };
 const COMPANY_PROPS = ["name", "domain", "industry", "numberofemployees", "annualrevenue", "city", "country", "lifecyclestage", "hubspot_owner_id", "notes_last_contacted", "num_associated_deals"];
-const DEAL_PROPS = ["dealname", "amount", "dealstage", "closedate", "pipeline", "hubspot_owner_id", "hs_next_step", "notes_last_updated", "hs_lastmodifieddate", "createdate", "hs_deal_stage_probability", "hs_is_closed_won", "hs_is_closed"];
+const DEAL_PROPS = ["dealname", "amount", "dealstage", "closedate", "pipeline", "hubspot_owner_id", "hs_next_step", "notes_last_updated", "hs_lastmodifieddate", "createdate", "hs_deal_stage_probability", "hs_is_closed_won", "hs_is_closed", "amount_in_home_currency", "deal_currency_code"];
 
 const deal = (d: { id: string; properties: Record<string, string | null> }) => ({
   id: d.id,
   name: d.properties.dealname ?? null,
   amount: num(d.properties.amount),
+  currency: d.properties.deal_currency_code ?? null,
+  amount_home: num(d.properties.amount_in_home_currency),
   stage: d.properties.dealstage ?? null,
   close_date: d.properties.closedate ?? null,
   owner_id: d.properties.hubspot_owner_id ?? null,
@@ -360,8 +362,12 @@ for i, a in enumerate(accounts):
                 "task": f"[{tier.upper()}] {a.get('name') or a.get('email')} — {a.get('currency', '').upper()} {arr:,} ARR, renews {str(a.get('renews_on') or '')[:10]} · {', '.join(why) or 'no risk signals'} → {action}"})
 out.sort(key=lambda x: (-x["risk"], -x["arr"]))
 flagged = [x for x in out if x["tier"] != "low"]
+by_cur = {}
+for x in out:
+    if x["tier"] == "high":
+        by_cur[str(x.get("currency") or "").upper()] = by_cur.get(str(x.get("currency") or "").upper(), 0) + x["arr"]
 return {"accounts": len(out), "high": sum(1 for x in out if x["tier"] == "high"), "medium": sum(1 for x in out if x["tier"] == "medium"),
-        "arr_at_risk": sum(x["arr"] for x in out if x["tier"] == "high"), "tasks": flagged[:25], "all": out}
+        "arr_at_risk": by_cur, "arr_at_risk_text": " + ".join(f"{c} {v:,}" for c, v in by_cur.items()) or "none", "tasks": flagged[:25], "all": out}
 `;
 
 const HYGIENE_CODE = String.raw`# Forecast hygiene rules (thresholds are inputs) and one nudge per owner.
@@ -390,12 +396,13 @@ for x in deals:
     rows.append({**x, "flags": flags})
     if flags:
         o = owners.setdefault(x.get("owner") or "Unassigned", {"owner": x.get("owner") or "Unassigned", "email": x.get("owner_email"), "deals": []})
-        o["deals"].append(f"• {x.get('name')} ({x.get('amount') or 0:,.0f}): {', '.join(flags)}")
+        o["deals"].append(f"• {x.get('name')} ({x.get('currency') or ''} {x.get('amount') or 0:,.0f}): {', '.join(flags)}")
 clean = sum(1 for r in rows if not r["flags"])
-total = sum(float(r.get("amount") or 0) for r in rows)
-weighted = sum(float(r.get("amount") or 0) * float(r.get("probability") or 0) for r in rows)
-at_risk = sum(float(r.get("amount") or 0) for r in rows if any(f.startswith(("close date passed", "no activity")) for f in r["flags"]))
-nudges = [{"owner": o["owner"], "email": o["email"], "count": len(o["deals"]), "text": f"Hi {o['owner'].split(' ')[0]} — {len(o['deals'])} of your deals need a quick update before Monday's forecast call:\n" + "\n".join(o["deals"][:10])} for o in owners.values()]
+amt = lambda r: float(r.get("amount_home") or r.get("amount") or 0)  # company currency when HubSpot multi-currency is on
+total = sum(amt(r) for r in rows)
+weighted = sum(amt(r) * float(r.get("probability") or 0) for r in rows)
+at_risk = sum(amt(r) for r in rows if any(f.startswith(("close date passed", "no activity")) for f in r["flags"]))
+nudges = [{"owner": o["owner"], "email": o["email"], "count": len(o["deals"]), "text": f"Hi {o['owner'].split(' ')[0]} — {len(o['deals'])} of your deal(s) need a quick update before Monday's forecast call:\n" + "\n".join(o["deals"][:10])} for o in owners.values()]
 nudges.sort(key=lambda n: -n["count"])
 return {"open_deals": len(rows), "clean_pct": round(100 * clean / len(rows)) if rows else 100, "pipeline": round(total), "weighted": round(weighted), "at_risk": round(at_risk),
         "nudges": nudges, "flag_counts": {k: sum(1 for r in rows for f in r["flags"] if f.startswith(k)) for k in ("close date passed", "no next step", "no activity", "closing soon", "no amount", "no close date")}}
@@ -543,8 +550,8 @@ export const salesPack: DomainPack = {
         found: true,
         company: { id: c.id, name: p.name, domain: p.domain, industry: p.industry, employees: num(p.numberofemployees), annual_revenue: num(p.annualrevenue), city: p.city, country: p.country, lifecycle_stage: p.lifecyclestage, owner_id: p.hubspot_owner_id, last_contacted: p.notes_last_contacted },
         deals,
-        open_pipeline: deals.filter((d) => !d.closed).reduce((a, d) => a + (d.amount ?? 0), 0),
-        won_value: deals.filter((d) => d.won).reduce((a, d) => a + (d.amount ?? 0), 0),
+        open_pipeline: deals.filter((d) => !d.closed).reduce((a, d) => a + (d.amount_home ?? d.amount ?? 0), 0),
+        won_value: deals.filter((d) => d.won).reduce((a, d) => a + (d.amount_home ?? d.amount ?? 0), 0),
       };
     },
     "hubspot.deals.open": async (i, { call }) => {
@@ -638,8 +645,8 @@ export const salesPack: DomainPack = {
         return { ...base, total: 6, deals: [
           { id: "d-9001", name: "Tata AutoComp — AP automation", amount: 3_600_000, stage: "decisionmakerboughtin", close_date: date(-6), owner_id: "51001", owner: "Priya Sharma", owner_email: "priya@ledgerly.example", next_step: "Send revised order form", last_activity: iso(-4), modified: iso(-4), created: iso(-75), probability: 0.6, closed: false, won: false },
           { id: "d-9002", name: "Freshmart Retail — GST reconciliation", amount: 1_200_000, stage: "presentationscheduled", close_date: date(12), owner_id: "51001", owner: "Priya Sharma", owner_email: "priya@ledgerly.example", next_step: null, last_activity: iso(-21), modified: iso(-21), created: iso(-40), probability: 0.2, closed: false, won: false },
-          { id: "d-9003", name: "Northwind Health (US) — multi-entity close", amount: 85_000, stage: "qualifiedtobuy", close_date: date(45), owner_id: "51002", owner: "Daniel Brooks", owner_email: "daniel@ledgerly.example", next_step: "Security review call 12 Dec", last_activity: iso(-2), modified: iso(-2), created: iso(-20), probability: 0.4, closed: false, won: false },
-          { id: "d-9004", name: "Gulf Trading LLC (UAE) — AP + VAT", amount: 140_000, stage: "appointmentscheduled", close_date: null, owner_id: "51002", owner: "Daniel Brooks", owner_email: "daniel@ledgerly.example", next_step: "", last_activity: iso(-30), modified: iso(-30), created: iso(-35), probability: 0.2, closed: false, won: false },
+          { id: "d-9003", name: "Northwind Health (US) — multi-entity close", amount: 85_000, currency: "USD", amount_home: 7_140_000, stage: "qualifiedtobuy", close_date: date(45), owner_id: "51002", owner: "Daniel Brooks", owner_email: "daniel@ledgerly.example", next_step: "Security review call 12 Dec", last_activity: iso(-2), modified: iso(-2), created: iso(-20), probability: 0.4, closed: false, won: false },
+          { id: "d-9004", name: "Gulf Trading LLC (UAE) — AP + VAT", amount: 140_000, currency: "AED", amount_home: 3_200_000, stage: "appointmentscheduled", close_date: null, owner_id: "51002", owner: "Daniel Brooks", owner_email: "daniel@ledgerly.example", next_step: "", last_activity: iso(-30), modified: iso(-30), created: iso(-35), probability: 0.2, closed: false, won: false },
           { id: "d-9005", name: "Kaveri Pharma — vendor portal", amount: 2_100_000, stage: "contractsent", close_date: date(9), owner_id: "51003", owner: "Arjun Nair", owner_email: "arjun@ledgerly.example", next_step: "CFO signature expected 15 Dec", last_activity: iso(-1), modified: iso(-1), created: iso(-90), probability: 0.8, closed: false, won: false },
           { id: "d-9006", name: "Bluefin Logistics (SG) — expansion", amount: null, stage: "qualifiedtobuy", close_date: date(-20), owner_id: "51003", owner: "Arjun Nair", owner_email: "arjun@ledgerly.example", next_step: "Follow up", last_activity: iso(-40), modified: iso(-40), created: iso(-100), probability: 0.4, closed: false, won: false },
         ] };
@@ -761,7 +768,7 @@ export const salesPack: DomainPack = {
           { id: "c1", kind: "code", title: "Risk score", subtitle: "Weights are inputs", appId: "sandbox", at: [1, 4], config: { language: "python", code: RISK_CODE } },
           { id: "m2", kind: "map", title: "CSM tasks", subtitle: "One Slack task per at-risk account", at: [0, 5], config: { items: "{{ steps.c1.tasks }}", mode: "tool", max: 25, action: "slack.post_message", "input.channel": "{{ trigger.csm_channel ?? '#cs-renewals' }}", "input.text": "{{ item.task }}", onError: "continue" } },
           { id: "a1", kind: "agent", title: "Save plays", subtitle: "For the CS lead", at: [2, 5], config: { model: "Balanced (Sonnet)", instructions: "For the high-risk accounts, suggest one concrete save play each based on the signals (e.g. payment issue → finance-to-finance call and updated card link; ticket spike → support escalation review; usage drop → re-onboarding session). Then one line on overall renewal exposure. Max 10 lines; don't invent facts beyond the signals." } },
-          { id: "s1", kind: "send", title: "Summary to #cs-leadership", subtitle: "Slack", appId: "slack", at: [1, 6], config: { channel: "slack", to: "{{ trigger.summary_channel ?? '#cs-leadership' }}", message: "🛟 *Renewal radar* — {{ steps.c1.accounts }} accounts reviewed · {{ steps.c1.high }} high risk · {{ steps.c1.medium }} medium · ARR at high risk: {{ format_number(steps.c1.arr_at_risk) }}\n{{ steps.a1.text }}" } },
+          { id: "s1", kind: "send", title: "Summary to #cs-leadership", subtitle: "Slack", appId: "slack", at: [1, 6], config: { channel: "slack", to: "{{ trigger.summary_channel ?? '#cs-leadership' }}", message: "🛟 *Renewal radar* — {{ steps.c1.accounts }} accounts reviewed · {{ steps.c1.high }} high risk · {{ steps.c1.medium }} medium · ARR at high risk: {{ steps.c1.arr_at_risk_text }}\n{{ steps.a1.text }}" } },
         ],
         edges: [e("t1", "st1"), e("st1", "c0"), e("c0", "m1"), e("c0", "u1"), e("m1", "c1"), e("u1", "c1"), e("c1", "m2"), e("c1", "a1"), e("m2", "s1"), e("a1", "s1")],
       },
