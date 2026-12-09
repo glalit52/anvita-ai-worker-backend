@@ -450,12 +450,6 @@ function timeOffRequest(r: Res) {
   return { id: String(r.id), employee_id: String(r.employeeId ?? ""), name: r.name ?? null, status: r.status?.status ?? null, type: r.type?.name ?? null, start: r.start ?? null, end: r.end ?? null, created: r.created ?? null, amount: r.amount?.amount != null ? Number(r.amount.amount) : null, unit: r.amount?.unit ?? null };
 }
 
-async function oktaUser(call: (url: string, init?: any) => Promise<any>, user: unknown) {
-  const ref = String(user ?? "").trim();
-  if (!ref) throw new ConnectorError("Give the user's Okta login (email) or id");
-  return call(`https://{domain}/api/v1/users/${encodeURIComponent(ref)}`) as Promise<{ id: string; status?: string; profile: { login: string; firstName?: string; lastName?: string } }>;
-}
-
 // ─── Pack ──────────────────────────────────────────────────────────────────────
 
 const C = "#7C3AED";
@@ -503,19 +497,6 @@ export const hrPack: DomainPack = {
     { name: "bamboohr_employee_get", action: "bamboohr.employees.get", appId: "bamboohr", label: (i: { employee_id?: string }) => `Read BambooHR profile ${i.employee_id ?? ""}`, description: "One employee's job profile from BambooHR: name, work email, job title, department, location, supervisor, hire date, termination date and status.", properties: { employee_id: str("BambooHR employee id") }, required: ["employee_id"], summary: (o) => `${o.name ?? "Employee"} · joined ${o.hire_date ?? "?"}` },
     { name: "bamboohr_time_off_requests", action: "bamboohr.time_off.requests", appId: "bamboohr", label: "Pulled time-off requests", description: "Time-off requests overlapping a date range (default: last 90 days to 30 days ahead), optionally filtered by status (requested, approved, denied, canceled) or employee. Returns dates, type, amount and status — never notes.", properties: { start: str("YYYY-MM-DD"), end: str("YYYY-MM-DD"), status: str("requested | approved | denied | canceled"), employee_id: str("BambooHR employee id (optional)") }, summary: (o) => `${o.total ?? 0} requests` },
     { name: "bamboohr_whos_out", action: "bamboohr.time_off.whos_out", appId: "bamboohr", label: "Checked who's out", description: "Who is out (approved time off) and company holidays between two dates.", properties: { start: str("YYYY-MM-DD"), end: str("YYYY-MM-DD") }, summary: (o) => `${o.total ?? 0} entries` },
-    {
-      name: "okta_user_deactivate",
-      action: "okta.users.deactivate",
-      appId: "okta",
-      sideEffect: "destructive",
-      label: (i: { user: string }) => `Deactivated Okta user ${i.user}`,
-      description: "Deactivate a user in Okta (ends sessions and removes app access; used on an employee's last working day). Irreversible without re-activation by an admin — always approved by HR and IT.",
-      properties: { user: str("User login/email or Okta id"), reason: str("Why (e.g. 'Separation — LWD 2026-11-30')") },
-      required: ["user"],
-      facts: (i: { user?: string }) => ({ target_user: String(i.user ?? ""), offboarding: true }),
-      approval: (i: { user: string; reason?: string }) => ({ title: `Deactivate Okta account: ${i.user}`, risk: "high", preview: { kind: "fields", record: `Okta user ${i.user}`, changes: [{ field: "Status", from: "ACTIVE", to: "DEPROVISIONED" }, { field: "Reason", from: "", to: i.reason ?? "Offboarding" }] } }),
-      summary: (o) => `Deactivated ${o.user ?? "user"}`,
-    },
   ],
   drivers: {
     "bamboohr.employees.directory": async (i, { call }) => {
@@ -547,12 +528,6 @@ export const hrPack: DomainPack = {
       const r = await call<Res[]>(`${BHR}/time_off/whos_out/?${q}`);
       const entries = (Array.isArray(r) ? r : []).map((x) => ({ type: x.type ?? null, employee_id: x.employeeId != null ? String(x.employeeId) : null, name: x.name ?? null, start: x.start ?? null, end: x.end ?? null }));
       return { total: entries.length, entries, holidays: entries.filter((x) => x.type === "holiday").length };
-    },
-    "okta.users.deactivate": async (i, { call }) => {
-      const user = await oktaUser(call, i.user);
-      if (user.status === "DEPROVISIONED") return { deactivated: true, user: user.profile.login, already: true };
-      await call(`https://{domain}/api/v1/users/${encodeURIComponent(user.id)}/lifecycle/deactivate?sendEmail=false`, { method: "POST" });
-      return { deactivated: true, user: user.profile.login, status: "DEPROVISIONED" };
     },
   },
   demo: (action, input, { n, base }) => {
@@ -602,8 +577,6 @@ export const hrPack: DomainPack = {
       }
       case "bamboohr.time_off.whos_out":
         return { ...base, total: 3, holidays: 1, entries: [{ type: "holiday", employee_id: null, name: "Christmas", start: "2026-12-25", end: "2026-12-25" }, { type: "timeOff", employee_id: "4102", name: "Arjun Nair", start: isoDaysFromNow(2), end: isoDaysFromNow(4) }, { type: "timeOff", employee_id: "4105", name: "Fatima Shaikh", start: isoDaysFromNow(2), end: isoDaysFromNow(3) }] };
-      case "okta.users.deactivate":
-        return { ...base, deactivated: true, user: String(input.user ?? "user@kesarfoods.in"), status: "DEPROVISIONED", request_id: `req_${n(1000, 9999)}` };
       default:
         return undefined;
     }

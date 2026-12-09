@@ -753,7 +753,7 @@ export const securityPack: DomainPack = {
       appId: "okta",
       sideEffect: "destructive",
       label: (i: { user: string }) => `Deactivated Okta user ${i.user}`,
-      description: "Deactivate an Okta user (removes app assignments and sessions; reactivation needs an admin). Destructive: needs a Security lead's approval.",
+      description: "Deactivate an Okta user (ends sessions and removes app assignments; reactivation needs an admin). Used for access reviews and on an employee's last working day. Destructive: always approval-gated (Security lead, or HR + IT for offboarding).",
       properties: { user: str("Login/email or Okta id"), reason: str("Why (shown to the approver and logged)") },
       required: ["user", "reason"],
       facts: () => ({ accounts: 1 }),
@@ -975,8 +975,10 @@ export const securityPack: DomainPack = {
     },
     "okta.users.deactivate": async (i, { call }) => {
       const u = await oktaUser(call, i.user);
-      await call(`https://{domain}/api/v1/users/${u.id}/lifecycle/deactivate?sendEmail=false`, { method: "POST" });
-      return { deactivated: true, user: u.profile?.login ?? String(i.user), id: u.id, previous_status: u.status ?? null };
+      const user = u.profile?.login ?? String(i.user);
+      if (u.status === "DEPROVISIONED") return { deactivated: true, user, id: u.id, status: "DEPROVISIONED", previous_status: u.status, already: true };
+      await call(`https://{domain}/api/v1/users/${encodeURIComponent(u.id)}/lifecycle/deactivate?sendEmail=false`, { method: "POST" });
+      return { deactivated: true, user, id: u.id, status: "DEPROVISIONED", previous_status: u.status ?? null };
     },
     "okta.users.suspend": async (i, { call }) => {
       const u = await oktaUser(call, i.user);
@@ -1077,7 +1079,7 @@ export const securityPack: DomainPack = {
         return { ...base, dormant_days: dd, truncated: false, summary: { users: users.length, mfa_coverage_pct: Math.round((1000 * withMfa) / users.length) / 10, no_mfa: users.length - withMfa, dormant: users.filter((u) => (u.days_since_login ?? u.days_since_created) >= dd).length, admins: admins.length, admins_without_mfa: admins.filter((u) => !u.mfa_enrolled).length }, users };
       }
       case "okta.users.deactivate":
-        return { ...base, deactivated: true, user: String(input.user ?? ""), id: `00u${n(100, 999)}demo`, previous_status: "ACTIVE" };
+        return { ...base, deactivated: true, user: String(input.user ?? ""), id: `00u${n(100, 999)}demo`, status: "DEPROVISIONED", previous_status: "ACTIVE" };
       case "okta.users.suspend":
         return { ...base, suspended: true, user: String(input.user ?? ""), id: `00u${n(100, 999)}demo` };
       default:
