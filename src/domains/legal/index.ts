@@ -171,7 +171,7 @@ for i, doc in enumerate(texts):
     deadline = end - dt.timedelta(days=int(notice or 0))
     left = (deadline - today).days
     bucket = next((b for b in BUCKETS if left <= b), None)
-    rows.append({"contract": doc.get("name"), "counterparty": cp, "start": start.isoformat() if start else None, "end": end.isoformat(), "auto_renews": auto, "notice_days": int(notice or 0), "notice_deadline": deadline.isoformat(), "days_to_deadline": left, "bucket": (f"≤{bucket}d" if left >= 0 else "deadline passed") if bucket is not None else "later", "owner": owner, "link": doc.get("link"), "obligations": str(a.get("key_obligations") or "")[:300]})
+    rows.append({"contract": doc.get("name"), "counterparty": cp, "start": start.isoformat() if start else None, "end": end.isoformat(), "auto_renews": auto, "notice_days": int(notice or 0), "notice_deadline": deadline.isoformat(), "days_to_deadline": left, "bucket": (f"≤{bucket}d" if left >= 0 else "deadline passed") if bucket is not None else "later", "owner": owner, "link": doc.get("link"), "obligations": str(a.get("key_obligations") if a.get("key_obligations") and "(sample)" not in str(a.get("key_obligations")) else (find(r"key obligations[:\\s]+([^\\n]+)", text) or ""))[:300]})
 rows.sort(key=lambda r: r["days_to_deadline"])
 due = [r for r in rows if r["bucket"] != "later" and r["days_to_deadline"] >= -30]
 ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Anvita//Contract renewals//EN"]
@@ -432,11 +432,11 @@ export const legalPack: DomainPack = {
   },
   demo: (action, input, { n, base }) => {
     const CONTRACTS = [
-      { id: "1AbCmsaTaj", name: "MSA - Taj Hotels (Corporate gifting).gdoc", cp: "Taj Hotels Resorts and Palaces", start: -700, term: 24, notice: 60, auto: true, owner: "vikram@kesarfoods.in", ob: "Quarterly pricing review; 30-day payment terms; annual food-safety audit report due each March." },
-      { id: "1AbCsaasZoho", name: "Zoho One subscription order form.gdoc", cp: "Zoho Corporation", start: -320, term: 12, notice: 30, auto: true, owner: "sneha@kesarfoods.in", ob: "Annual seat true-up; data export on termination." },
-      { id: "1AbCleaseBhw", name: "Warehouse leave and licence - Bhiwandi.gdoc", cp: "Shree Logistics Parks LLP", start: -1000, term: 36, notice: 90, auto: false, owner: "imran@kesarfoods.in", ob: "Licence fee escalates 5% yearly; security deposit refund on vacating; registered with Sub-Registrar." },
-      { id: "1AbCdistNyk", name: "Distribution agreement - Nykaa.gdoc", cp: "Nykaa E-Retail Pvt Ltd", start: -150, term: 24, notice: 90, auto: true, owner: "arjun@kesarfoods.in", ob: "Monthly sell-through reports; FSSAI labelling compliance; marketing fund 2% of GMV." },
-      { id: "1AbCndaSwgy", name: "Mutual NDA - Swiggy Instamart.gdoc", cp: "Swiggy Ltd", start: -400, term: 24, notice: 0, auto: false, owner: "vikram@kesarfoods.in", ob: "Return or destroy confidential information on request." },
+      { id: "1AbCmsaTaj", name: "MSA - Taj Hotels (Corporate gifting)", cp: "Taj Hotels Resorts and Palaces", start: -650, term: 24, notice: 60, auto: true, owner: "vikram@kesarfoods.in", ob: "Quarterly pricing review; 30-day payment terms; annual food-safety audit report due each March." },
+      { id: "1AbCsaasZoho", name: "Zoho One subscription order form", cp: "Zoho Corporation", start: -320, term: 12, notice: 30, auto: true, owner: "sneha@kesarfoods.in", ob: "Annual seat true-up; data export on termination." },
+      { id: "1AbCleaseBhw", name: "Warehouse leave and licence - Bhiwandi", cp: "Shree Logistics Parks LLP", start: -1000, term: 36, notice: 90, auto: false, owner: "imran@kesarfoods.in", ob: "Licence fee escalates 5% yearly; security deposit refund on vacating; registered with Sub-Registrar." },
+      { id: "1AbCdistNyk", name: "Distribution agreement - Nykaa", cp: "Nykaa E-Retail Pvt Ltd", start: -150, term: 24, notice: 90, auto: true, owner: "arjun@kesarfoods.in", ob: "Monthly sell-through reports; FSSAI labelling compliance; marketing fund 2% of GMV." },
+      { id: "1AbCndaSwgy", name: "Mutual NDA - Swiggy Instamart", cp: "Swiggy Ltd", start: -400, term: 24, notice: 0, auto: false, owner: "vikram@kesarfoods.in", ob: "Return or destroy confidential information on request." },
     ];
     const iso = (d: number) => new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
     switch (action) {
@@ -458,7 +458,7 @@ export const legalPack: DomainPack = {
         return { ...base, total: CONTRACTS.length, files: CONTRACTS.map((c) => ({ id: c.id, name: c.name, mime_type: "application/vnd.google-apps.document", modified: `${iso(c.start)}T10:00:00Z`, link: `https://docs.google.com/document/d/${c.id}/edit`, owner: c.owner })) };
       case "gdrive.files.export_text": {
         const c = CONTRACTS.find((x) => x.id === input.file_id) ?? CONTRACTS[0];
-        const text = [`${c.name.replace(/\.gdoc$/, "").toUpperCase()}`, `Counterparty: ${c.cp}`, `Business owner: ${c.owner}`, `Effective Date: ${iso(c.start)}`, `Term: ${c.term} months`, c.notice ? `Notice period: ${c.notice} days before expiry` : "No renewal notice required.", c.auto ? "This Agreement shall automatically renew for successive periods of 12 months unless either party gives written notice of non-renewal." : "This Agreement expires at the end of the Term unless extended in writing.", `Key obligations: ${c.ob}`, "Governing law: India. Courts at Mumbai shall have exclusive jurisdiction."].join("\n");
+        const text = [`${c.name.toUpperCase()}`, `Counterparty: ${c.cp}`, `Business owner: ${c.owner}`, `Effective Date: ${iso(c.start)}`, `Term: ${c.term} months`, c.notice ? `Notice period: ${c.notice} days before expiry` : "No renewal notice required.", c.auto ? "This Agreement shall automatically renew for successive periods of 12 months unless either party gives written notice of non-renewal." : "This Agreement expires at the end of the Term unless extended in writing.", `Key obligations: ${c.ob}`, "Governing law: India. Courts at Mumbai shall have exclusive jurisdiction."].join("\n");
         return { ...base, id: c.id, name: c.name, mime_type: "application/vnd.google-apps.document", link: `https://docs.google.com/document/d/${c.id}/edit`, supported: true, truncated: false, text };
       }
       default:
