@@ -1,8 +1,9 @@
 import type { DomainPack } from "./types.js";
 import { healthcarePack } from "./healthcare/index.js";
+import { marketingPack } from "./marketing/index.js";
 
 /** Every domain pack shipped with the product, in catalog order. */
-export const DOMAIN_PACKS: DomainPack[] = [healthcarePack];
+export const DOMAIN_PACKS: DomainPack[] = [healthcarePack, marketingPack];
 
 export const domainPackById = Object.fromEntries(DOMAIN_PACKS.map((p) => [p.id, p])) as Record<string, DomainPack>;
 
