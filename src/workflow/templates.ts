@@ -1,31 +1,14 @@
-import type { InteractionType, Template, WorkerEdge, WorkerNode } from "../contracts/web.js";
+import type { InteractionType } from "../contracts/web.js";
+import { DOMAIN_TEMPLATES } from "../domains/templates.js";
+import { e, tpl, type WorkflowTemplate } from "./template-kit.js";
+
+export type { WorkflowTemplate } from "./template-kit.js";
 
 /**
  * Executable workflow templates: every step is fully configured (real actions, mapped inputs,
  * conditions, code), so a template runs as soon as its apps are connected. Builders customise
  * from here in the Studio.
  */
-
-export interface WorkflowTemplate {
-  meta: Template;
-  description: string;
-  instructions: string;
-  channels: string[];
-  trigger: string;
-  nodes: WorkerNode[];
-  edges: WorkerEdge[];
-}
-
-type N = Omit<WorkerNode, "x" | "y"> & { at: [number, number] };
-const node = (n: N): WorkerNode => {
-  const { at, ...rest } = n;
-  return { ...rest, x: 260 + at[0] * 250, y: at[1] * 130 };
-};
-const e = (source: string, target: string, label?: string): WorkerEdge => ({ id: `${source}-${target}`, source, target, ...(label ? { label } : {}) });
-
-function tpl(meta: Omit<Template, "installs"> & { installs?: string }, o: { instructions?: string; channels?: string[]; trigger: string; nodes: N[]; edges: WorkerEdge[] }): WorkflowTemplate {
-  return { meta: { installs: "new", ...meta }, description: meta.description, instructions: o.instructions ?? "", channels: o.channels ?? [], trigger: o.trigger, nodes: o.nodes.map(node), edges: o.edges };
-}
 
 // ─── Shared code steps ─────────────────────────────────────────────────────────
 
@@ -425,7 +408,7 @@ const ADS_GUARD = tpl(
   },
 );
 
-export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [SUPPORT, REPORT, INVOICE, IT, SDR, ONBOARD, RFP, RECRUIT, COLLECTIONS, COD, TRIAGE, STOCK, GST, STANDUP, PIPELINE, ADS_GUARD];
+export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [SUPPORT, REPORT, INVOICE, IT, SDR, ONBOARD, RFP, RECRUIT, COLLECTIONS, COD, TRIAGE, STOCK, GST, STANDUP, PIPELINE, ADS_GUARD, ...DOMAIN_TEMPLATES];
 export const workflowTemplateById = Object.fromEntries(WORKFLOW_TEMPLATES.map((t) => [t.meta.id, t])) as Record<string, WorkflowTemplate>;
 
 export type { InteractionType };

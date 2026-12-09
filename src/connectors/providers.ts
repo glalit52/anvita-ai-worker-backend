@@ -1,3 +1,4 @@
+import { DOMAIN_CONNECTORS } from "../domains/connectors.js";
 import { ConnectorError, type AppConnector, type Credentials } from "./types.js";
 
 /**
@@ -284,6 +285,8 @@ export const CONNECTORS: AppConnector[] = [
     apiKey: { fields: [{ key: "domain", label: "Okta domain", placeholder: "kesarfoods.okta.com" }, { key: "token", label: "API token", secret: true }], help: "Okta Admin → Security → API → Tokens." },
     headers: (c) => ({ Authorization: `SSWS ${c.fields?.token ?? ""}` }),
   },
+  // ─── Domain packs ───
+  ...DOMAIN_CONNECTORS,
 ];
 
 const workdayTokens = new Map<string, { token: string; exp: number }>();

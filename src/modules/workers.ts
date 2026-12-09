@@ -23,6 +23,7 @@ import { workspaceRegistry } from "../runtime/tools/registry.js";
 import { sandboxAvailable } from "../sandbox/index.js";
 import { FUNCTION_NAMES } from "../workflow/expr.js";
 import { validateWorkflow } from "../workflow/validate.js";
+import { packForTemplate } from "../domains/registry.js";
 
 type WorkerRow = typeof workers.$inferSelect;
 
@@ -199,6 +200,9 @@ export const workerRoutes: FastifyPluginAsyncZod = async (app) => {
           webhookSecret: `whsec_${randomString(32)}`,
         })
         .returning();
+      // Domain-pack templates ship with eval cases so the Worker has a regression suite on day one.
+      const seeds = templateId ? (packForTemplate(templateId)?.evals[templateId] ?? []) : [];
+      if (from === "template" && seeds.length) await db.insert(evalCases).values(seeds.map((c) => ({ id: newId("evc"), workerId: w.id, workspaceId: a.workspaceId, input: c.input, expected: c.expected, category: c.category ?? "general" })));
       await audit({ workspaceId: a.workspaceId, actor: a.userName, actorId: a.userId, action: "worker.created", target: w.name, ip: req.ip });
       return reply.status(201).send(serializeWorker(w));
     },

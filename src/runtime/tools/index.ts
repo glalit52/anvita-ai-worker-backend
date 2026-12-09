@@ -4,8 +4,8 @@ import { db } from "../../db/client.js";
 import { artifacts, memories } from "../../db/schema.js";
 import { newId } from "../../lib/ids.js";
 import { searchKnowledge } from "../../services/knowledge.js";
-import { demoData } from "./demo-data.js";
-import { hasLiveDriver, runLive } from "../../connectors/index.js";
+import { appTool, runConnector } from "./app-tool.js";
+import { DOMAIN_TOOL_SPECS } from "../../domains/tools.js";
 import type { ToolContext, ToolDef, ToolResult } from "./types.js";
 import { assertPublicUrl } from "../../lib/net.js";
 
@@ -16,32 +16,6 @@ function emailDomain(addr: string) {
   return addr.split("@")[1]?.toLowerCase().trim() ?? "";
 }
 
-/**
- * Run an app action through the connector layer: the live driver when the connection has
- * credentials, otherwise the clearly-labelled demo driver (so flows work before apps are set up).
- */
-async function runConnector(appId: string, action: string, input: Record<string, unknown>, ctx: ToolContext, summarize: (out: Record<string, any>) => string): Promise<ToolResult> {
-  const live = ctx.connection && hasLiveDriver(action);
-  const output = live ? await runLive(appId, action, input, ctx.connection!) : demoData(action, input);
-  return { output, summary: `${summarize(output)}${live ? "" : " · demo data"}`, credits: 2 };
-}
-
-type Summ = (out: Record<string, any>) => string;
-
-function appTool(o: { name: string; action: string; appId: string; description: string; properties: Record<string, unknown>; required?: string[]; label: string | ((i: any) => string); summary: Summ; sideEffect?: ToolDef["sideEffect"] }): ToolDef {
-  return {
-    name: o.name,
-    action: o.action,
-    appId: o.appId,
-    kind: "tool",
-    description: o.description,
-    inputSchema: { type: "object", properties: o.properties, required: o.required ?? [] },
-    sideEffect: o.sideEffect ?? "none",
-    needsConnection: true,
-    label: typeof o.label === "string" ? () => o.label as string : o.label,
-    execute: (input, ctx) => runConnector(o.appId, o.action, input, ctx, o.summary),
-  };
-}
 const readTool = appTool;
 const n = (v: unknown) => (Array.isArray(v) ? v.length : Number(v ?? 0));
 
@@ -380,6 +354,8 @@ const MORE_TOOLS: ToolDef[] = [
   },
 ];
 TOOLS.push(...MORE_TOOLS);
+// Domain AI Employee packs (security, compliance, tax, HRMS, finance, healthcare, …).
+TOOLS.push(...DOMAIN_TOOL_SPECS.map(appTool));
 
 /** Fetch a public page as text (SSRF-guarded, size- and time-limited). */
 async function fetchPage(raw: string) {

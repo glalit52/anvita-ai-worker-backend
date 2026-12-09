@@ -24,7 +24,11 @@ export type AppCategory =
   | "Commerce"
   | "HR"
   | "Communication"
-  | "Data";
+  | "Data"
+  | "Security"
+  | "Compliance"
+  | "Healthcare"
+  | "Legal";
 
 export interface AppDef {
   id: string;
