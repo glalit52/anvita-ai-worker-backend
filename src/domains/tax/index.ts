@@ -138,6 +138,17 @@ def state_code(pos, fallback=""):
     return STATES.get(p.lower().replace("&", "and"), fallback)
 `;
 
+// Step outputs above the engine's size limit arrive truncated; code re-fetches the full data through
+// the same (policy-checked, read-only) tool with the same defaults the template uses.
+const FULL_PY = String.raw`def full(step_id, action, days=None, **kw):
+    out = steps.get(step_id) or {}
+    if isinstance(out, dict) and out.get("truncated"):
+        from datetime import date as _d, timedelta as _t
+        if days is not None:
+            kw["period"] = (inputs.get("trigger") or {}).get("period") or (_d.today() - _t(days=days)).strftime("%Y-%m")
+        out = tools.call(action, kw)
+    return out or {}`;
+
 const GSTR1_CODE = String.raw`# GSTR-1 workbook from the sales register. Deterministic rules; the CA reviews before filing.
 # Thresholds are inputs: B2CL = inter-state invoices to unregistered buyers above b2cl_threshold
 # (Rs 1,00,000 for invoices from 1 Aug 2024 — verify each FY). Standard rates are an input too.
@@ -145,7 +156,8 @@ import pandas as pd
 from collections import Counter
 ${GSTIN_PY}
 trig = inputs.get("trigger") or {}
-docs = trig.get("rows") or (steps.get("r1") or {}).get("vouchers") or []
+${FULL_PY}
+docs = trig.get("rows") or full("r1", "tally.vouchers.gst_register", 10, voucher_types="Sales, Credit Note, Debit Note").get("vouchers") or []
 own = str(trig.get("gstin") or "").upper()
 own_state = own[:2] if own else str(trig.get("state_code") or "27")
 b2cl_limit = float(trig.get("b2cl_threshold") or 100000)
@@ -245,7 +257,8 @@ import pandas as pd
 from datetime import date, datetime
 ${GSTIN_PY}
 trig = inputs.get("trigger") or {}
-books_raw = trig.get("purchase_rows") or (steps.get("p1") or {}).get("vouchers") or []
+${FULL_PY}
+books_raw = trig.get("purchase_rows") or full("p1", "tally.vouchers.gst_register", 20, voucher_types="Purchase, Debit Note, Journal").get("vouchers") or []
 raw2b = trig.get("gstr2b") or {}
 tol = float(trig.get("tolerance_inr") or 10)
 window = int(trig.get("date_window_days") or 5)
@@ -362,8 +375,9 @@ const GSTR3B_CODE = String.raw`# GSTR-3B computation (Tables 3.1, 3.2, 4 and 6.1
 import pandas as pd
 ${GSTIN_PY}
 trig = inputs.get("trigger") or {}
-sales = trig.get("rows") or (steps.get("s1") or {}).get("vouchers") or []
-purchases = (steps.get("p1") or {}).get("vouchers") or []
+${FULL_PY}
+sales = trig.get("rows") or full("s1", "tally.vouchers.gst_register", 20, voucher_types="Sales, Credit Note, Debit Note").get("vouchers") or []
+purchases = full("p1", "tally.vouchers.gst_register", 20, voucher_types="Purchase, Debit Note, Journal").get("vouchers") or []
 raw2b = trig.get("gstr2b")
 own = str(trig.get("gstin") or "")
 own_state = own[:2] if own else str(trig.get("state_code") or "27")
@@ -481,7 +495,8 @@ if len(sheet) > 1 and not vendors:
     head = [str(h).strip().lower() for h in sheet[0]]
     vendors = [dict(zip(head, r)) for r in sheet[1:]]
 master = {str(v.get("name") or "").strip().lower(): v for v in vendors}
-rows = trig.get("rows") or (steps.get("p1") or {}).get("vouchers") or []
+${FULL_PY}
+rows = trig.get("rows") or full("p1", "tally.vouchers.gst_register", 5, voucher_types="Purchase, Journal").get("vouchers") or []
 period = str(trig.get("period") or "")
 pm = re.match(r"^([0-9]{4})-([0-9]{2})$", period)
 y, m = (int(pm.group(1)), int(pm.group(2))) if pm else (date.today().year, date.today().month)
@@ -556,7 +571,8 @@ from datetime import datetime
 import pandas as pd
 ${GSTIN_PY}
 trig = inputs.get("trigger") or {}
-docs = trig.get("rows") or (steps.get("s1") or {}).get("vouchers") or []
+${FULL_PY}
+docs = trig.get("rows") or full("s1", "tally.vouchers.gst_register", 10, voucher_types="Sales, Credit Note, Debit Note").get("vouchers") or []
 aato = float(trig.get("aato") or 0)
 einv_limit = float(trig.get("einvoice_aato") or 5e7)
 irp30 = float(trig.get("irp_30_day_aato") or 1e8)

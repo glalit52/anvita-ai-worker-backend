@@ -107,12 +107,24 @@ const epoch = (d: string) => Math.floor(Date.parse(`${d}T00:00:00+05:30`) / 1000
 
 // ─── Sandbox code ──────────────────────────────────────────────────────────────
 
+// Step outputs above the engine's size limit arrive truncated; code re-fetches the full data through
+// the same (policy-checked, read-only) tool with the same defaults the template uses.
+const FULL_PY = String.raw`def full(step_id, action, days=None, **kw):
+    out = steps.get(step_id) or {}
+    if isinstance(out, dict) and out.get("truncated"):
+        from datetime import date as _d, timedelta as _t
+        if days is not None:
+            kw["period"] = (inputs.get("trigger") or {}).get("period") or (_d.today() - _t(days=days)).strftime("%Y-%m")
+        out = tools.call(action, kw)
+    return out or {}`;
+
 const CLOSE_CODE = String.raw`# Flux analysis on the trial balance. P&L ledgers (pl_groups) compare month activity (YTD movement,
 # reset at fy_start_month); balance-sheet ledgers compare closing balances. A variance is material
 # when |change| >= abs_threshold AND |change %| >= pct_threshold (inputs, set by the controller).
 import pandas as pd
 trig = inputs.get("trigger") or {}
-tb = steps.get("tb") or {}
+${FULL_PY}
+tb = full("tb", "tally.ledgers.balances", 5, compare_months=2)
 periods = tb.get("periods") or []
 ledgers = tb.get("ledgers") or []
 abs_t = float(trig.get("abs_threshold") or 100000)
@@ -150,7 +162,7 @@ for l in ledgers:
         checks.append(f"Cash ledger '{name}' is in credit (Rs {b:,.2f}): impossible balance")
 mat = df[df["material"]].sort_values("variance", key=lambda s: s.abs(), ascending=False) if len(df) else df
 files.excel(f"Flux analysis {cur}.xlsx", {"Material variances": mat, "All ledgers": df, "Checks": pd.DataFrame({"check": checks or ["No issues"]}), "Settings": pd.DataFrame([{"current": cur, "prior": prev, "abs_threshold": abs_t, "pct_threshold": pct_t, "fy_start_month": fy_start}])})
-return {"period": cur, "prior_period": prev, "ledgers": len(rows), "material_count": int(len(mat)), "material": mat.head(25).to_dict("records") if len(mat) else [], "tb_difference": tb_diff, "checks": checks, "abs_threshold": abs_t, "pct_threshold": pct_t}
+return {"period": cur, "prior_period": prev, "ledgers": len(rows), "material_count": int(len(mat)), "material": sorted([r for r in rows if r["material"]], key=lambda r: -abs(r["variance"]))[:25], "tb_difference": tb_diff, "checks": checks, "abs_threshold": abs_t, "pct_threshold": pct_t}
 `;
 
 const CLOSE_REPORT_CODE = String.raw`# Close report PDF for the controller pack: metrics, material variances, explanations and checks.
@@ -195,7 +207,8 @@ interest_ledger = str(trig.get("interest_ledger") or "Interest Received")
 window = int(trig.get("date_window_days") or 5)
 tol = float(trig.get("amount_tolerance") or 0.5)
 stmt = trig.get("statement") or []
-vouchers = (steps.get("d1") or {}).get("vouchers") or []
+${FULL_PY}
+vouchers = full("d1", "tally.daybook.entries", 5, ledger=(inputs.get("trigger") or {}).get("bank_ledger") or "HDFC Bank").get("vouchers") or []
 def d(s):
     s = str(s or "")[:10]
     for f in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y"):
@@ -281,7 +294,8 @@ import matplotlib.pyplot as plt
 from collections import Counter
 from datetime import date
 trig = inputs.get("trigger") or {}
-vouchers = [v for v in ((steps.get("d1") or {}).get("vouchers") or []) if not v.get("cancelled")]
+${FULL_PY}
+vouchers = [v for v in (full("d1", "tally.daybook.entries", 5, voucher_types=(inputs.get("trigger") or {}).get("voucher_types") or "").get("vouchers") or []) if not v.get("cancelled")]
 limit = float(trig.get("approval_limit") or 100000)
 band = float(trig.get("below_limit_band_pct") or 5) / 100
 senior = {str(u).lower() for u in (trig.get("senior_users") or ["admin", "cfo", "director"])}
@@ -338,6 +352,8 @@ for dgt in range(1, 10):
     benford.append({"digit": dgt, "expected": round(exp, 4), "observed": round(obs, 4), "count": first.get(dgt, 0), "z": round(max(z, 0), 2), "significant": z > 1.96})
 mad = sum(abs(b["observed"] - b["expected"]) for b in benford) / 9 if n else 0
 conformity = "too few amounts" if n < 50 else ("close" if mad <= 0.006 else "acceptable" if mad <= 0.012 else "marginal" if mad <= 0.015 else "nonconformity")
+if 50 <= n < 300:
+    conformity += " (indicative only: Benford needs a few hundred amounts)"
 hot = {b["digit"] for b in benford if b["significant"] and b["observed"] > b["expected"]}
 for r in rows:
     if r["amount"] >= 10 and int(str(int(r["amount"]))[0]) in hot:
@@ -356,7 +372,7 @@ ax.set_xticks(range(1, 10)); ax.set_title(f"First-digit test (MAD {mad:.4f}, {co
 files.chart("Benford first digit.png", fig)
 tests = pd.DataFrame([{"test": t, "hits": int(df["flags"].str.contains(t, regex=False).sum()) if len(df) else 0} for t in ["weekend", "Round amount", "Just below", "senior user", "sensitive ledger", "narration", "last 3 days", "duplicate", "Benford"]])
 files.excel("Journal entry testing.xlsx", {"Sample": sample, "All entries scored": df, "Test summary": tests, "Benford": pd.DataFrame(benford)})
-return {"entries": len(rows), "flagged": int((df["risk_score"] >= 3).sum()) if len(df) else 0, "sample_size": len(sample), "benford_mad": round(mad, 4), "benford_conformity": conformity, "tests": tests.to_dict("records"), "top_risks": top.head(10)[["date", "number", "amount", "entered_by", "flags", "risk_score"]].to_dict("records") if len(top) else []}
+return {"entries": len(rows), "flagged": int((df["risk_score"] >= 3).sum()) if len(df) else 0, "sample_size": len(sample), "benford_mad": round(mad, 4), "benford_conformity": conformity, "tests": tests.to_dict("records"), "top_risks": top.head(10)[["date", "number", "amount", "entered_by", "flags", "risk_score"]].astype(object).where(top.head(10)[["date", "number", "amount", "entered_by", "flags", "risk_score"]].notna(), None).to_dict("records") if len(top) else []}
 `;
 
 const SPEND_CODE = String.raw`# Spend audit over vendor bills and the vendor master. Tests: duplicate invoices (same vendor and
@@ -368,7 +384,8 @@ import re
 import pandas as pd
 from datetime import date
 trig = inputs.get("trigger") or {}
-bills = (steps.get("b1") or {}).get("bills") or []
+${FULL_PY}
+bills = full("b1", "zoho.books.bills.list").get("bills") or []
 sheet = (steps.get("v1") or {}).get("rows") or []
 vendors = trig.get("vendors") or []
 if len(sheet) > 1 and not vendors:
@@ -540,7 +557,8 @@ as_of = date.fromisoformat(str(trig.get("as_of") or date.today().isoformat())[:1
 tol = float(trig.get("tolerance_pct") or 2) / 100
 within = int(trig.get("pay_within_days") or 7)
 no_po_ok = {str(v).lower() for v in (trig.get("no_po_vendors") or [])}
-bills = (steps.get("b1") or {}).get("bills") or []
+${FULL_PY}
+bills = full("b1", "zoho.books.bills.list", status="open").get("bills") or []
 pos = {str(p.get("number") or "").upper(): p for p in ((steps.get("p1") or {}).get("purchase_orders") or [])}
 grn = {}
 for g in trig.get("grns") or []:
