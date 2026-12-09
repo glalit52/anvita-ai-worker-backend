@@ -7,6 +7,7 @@ import { searchKnowledge } from "../../services/knowledge.js";
 import { demoData } from "./demo-data.js";
 import { hasLiveDriver, runLive } from "../../connectors/index.js";
 import type { ToolContext, ToolDef, ToolResult } from "./types.js";
+import { DOMAIN_TOOLS } from "./domain.js";
 import { assertPublicUrl } from "../../lib/net.js";
 
 const str = (description: string) => ({ type: "string", description });
@@ -379,7 +380,7 @@ const MORE_TOOLS: ToolDef[] = [
     },
   },
 ];
-TOOLS.push(...MORE_TOOLS);
+TOOLS.push(...MORE_TOOLS, ...DOMAIN_TOOLS);
 
 /** Fetch a public page as text (SSRF-guarded, size- and time-limited). */
 async function fetchPage(raw: string) {
