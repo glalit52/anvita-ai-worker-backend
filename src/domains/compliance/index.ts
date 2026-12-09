@@ -552,6 +552,12 @@ export const compliancePack: DomainPack = {
       }
       case "zendesk.users.erase":
         return { ...base, erased: true, system: "zendesk", user_id: String(input.user_id ?? "381245990012"), request_id: input.request_id ?? null };
+      case "gsheets.values.get": {
+        // Only the attestation tracker gets pack sample rows; other sheets keep the generic demo.
+        if (!/attest/i.test(String(input.range ?? ""))) return undefined;
+        const d = (x: number) => dago(x).slice(0, 10);
+        return { ...base, range: String(input.range), rows: [["email", "policy", "version", "attested_on"], ["arjun@kesarfoods.in", "Information Security Policy", "v4.1", d(20)], ["arjun@kesarfoods.in", "Acceptable Use Policy", "v3.0", d(20)], ["arjun@kesarfoods.in", "Code of Conduct", "2026", d(19)], ["divya@kesarfoods.in", "Information Security Policy", "v4.0", d(400)], ["divya@kesarfoods.in", "Code of Conduct", "2026", d(25)]] };
+      }
       default:
         return undefined;
     }
