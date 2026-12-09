@@ -147,7 +147,7 @@ for e in t.get("employees") or []:
         flag("Salary jump", f"Net pay changed {((net - prev) / prev * 100):+.0f}% vs last month ({prev:,.0f} → {net:,.0f}) — confirm a revision letter exists", "medium")
     if e.get("bank_changed"):
         flag("Bank details changed", "Bank account changed this cycle — verify with the employee through a known channel before release", "high")
-    if add_back:
+    if add_back and pf_applicable and (e.get("pf_on_actual") or wages_full * paid < PF_CEILING):
         flag("Wage-code add-back", f"Allowances exceed 50% of pay; {add_back:,.0f} added to the PF wage base", "low")
     rows.append({
         "emp_id": eid, "name": name, "state": e.get("state"), "uan": e.get("uan"), "esi_ip": e.get("esi_ip"),
@@ -166,7 +166,7 @@ for r in rows:
 esi = [{"IP Number": r["esi_ip"], "IP Name": r["name"], "No of Days for which wages paid": r["days"] - r["lop_days"], "Total Monthly Wages": round(r["gross_earned"]), "Reason Code for Zero workings days": "", "Last Working Day": ""} for r in rows if r["ee_esi"] or r["er_esi"]]
 files.excel(f"Payroll register {month}.xlsx", {"Register": df, "Anomalies": an, "ESI upload": pd.DataFrame(esi)})
 files.text(f"EPF ECR {month}.txt", "\\n".join(ecr_lines))
-tot = lambda k: float(df[k].sum()) if len(df) else 0.0
+tot = lambda k: round(float(df[k].sum()), 2) if len(df) else 0.0
 high = [a for a in anomalies if a["severity"] == "high"]
 return {
     "month": month, "employees": len(rows), "gross": tot("gross_earned"), "net": tot("net_pay"),
@@ -732,9 +732,9 @@ export const hrPack: DomainPack = {
         { emp_id: "KF1002", name: "Divya Menon", state: "Karnataka", gender: "female", uan: "100912345679", pan: "BCDPM2345L", days_in_month: 30, lop_days: 2, basic: 22000, da: 0, hra: 11000, special: 7000, prev_net: 36500 },
         { emp_id: "KF1003", name: "Imran Qureshi", state: "Maharashtra", gender: "male", uan: "100912345680", esi_ip: "3112345678", pan: "CDEPQ3456M", days_in_month: 30, lop_days: 0, basic: 9500, da: 1500, hra: 4400, special: 2600, prev_net: 16200 },
         { emp_id: "KF1004", name: "Kavya Joshi", state: "Maharashtra", gender: "female", pan: "DEFPJ4567N", days_in_month: 30, lop_days: 0, basic: 15000, da: 0, hra: 7500, special: 5500, bank_changed: true, joined_this_month: true },
-        { emp_id: "KF1005", name: "Vikram Shah", state: "Maharashtra", gender: "male", uan: "100912345682", pan: "EFGPS5678P", days_in_month: 30, lop_days: 0, basic: 120000, da: 0, hra: 60000, special: 70000, prev_net: 160000, employer_nps_annual: 144000 },
+        { emp_id: "KF1005", name: "Vikram Shah", state: "Maharashtra", gender: "male", uan: "100912345682", pan: "EFGPS5678P", days_in_month: 30, lop_days: 0, basic: 120000, da: 0, hra: 60000, special: 70000, prev_net: 211800, employer_nps_annual: 144000 },
         { emp_id: "KF1006", name: "Fatima Shaikh", state: "Maharashtra", gender: "female", uan: "100912345683", esi_ip: "3112345690", days_in_month: 30, lop_days: 4, basic: 8000, da: 1200, hra: 3700, special: 2100, other_deductions: 16000, prev_net: 13400 },
-        { emp_id: "KF1007", name: "Karthik Iyer", state: "Karnataka", gender: "male", uan: "100912345684", pan: "GHIPI7890R", days_in_month: 30, lop_days: 0, basic: 48000, da: 0, hra: 24000, special: 28000, prev_net: 61000, regime: "old", declared_deductions_annual: 200000 },
+        { emp_id: "KF1007", name: "Karthik Iyer", state: "Karnataka", gender: "male", uan: "100912345684", pan: "GHIPI7890R", days_in_month: 30, lop_days: 0, basic: 48000, da: 0, hra: 24000, special: 28000, prev_net: 74200, regime: "old", declared_deductions_annual: 200000 },
         { emp_id: "KF1008", name: "Sneha Kulkarni", state: "Maharashtra", gender: "female", uan: "100912345685", pan: "HIJPK8901S", days_in_month: 30, lop_days: 0, basic: 75000, da: 0, hra: 37500, special: 37500, prev_net: 128000 },
       ],
     },
