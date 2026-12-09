@@ -194,7 +194,7 @@ last = {}
 for r in snap_rows:  # Snapshots sheet: date | competitor | url | hash | prices | excerpt
     if len(r) >= 4:
         last[r[2]] = {"date": r[0], "hash": r[3], "prices": r[4] if len(r) > 4 else "", "excerpt": r[5] if len(r) > 5 else ""}
-PRICE = re.compile(r"(?:₹|Rs\.?|INR|\$|€|£)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:/|per)\s?(?:mo|month|user|seat|yr|year))?", re.I)
+PRICE = re.compile(r"(?:₹|Rs\.?|INR|\$|€|£)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:/|per)\s?(?:month|mo|user|seat|year|yr))?", re.I)
 today = datetime.date.today().isoformat()
 changes, rows, unreachable = [], [], []
 for t, r in zip(targets, (steps.get("m1") or {}).get("results") or []):
