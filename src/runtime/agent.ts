@@ -9,6 +9,7 @@ import { enqueue } from "../jobs/queue.js";
 import { artifactCard } from "../services/artifacts.js";
 import { workspaceStatus } from "../services/platform.js";
 import { checkUsageThresholds, charge, enforceRunBudget, tokenCredits } from "../services/credits.js";
+import { securityPolicy } from "../services/security.js";
 import { publish } from "../services/events.js";
 import { notify } from "../services/notifications.js";
 import { emitWebhook } from "../services/webhooks.js";
@@ -326,6 +327,8 @@ export async function runAgentLoop(run: Run, state: AgentState, w: MessageWriter
   state.turns ??= 0;
   const registry = new Map(o.tools.map((t) => [t.name, t]));
   const maxTurns = o.maxTurns ?? config.AGENT_MAX_STEPS;
+  // Regulated-data mode keeps prompts (which may hold patient or customer data) out of web search.
+  const webAllowed = o.webSearch ? (await securityPolicy(run.workspaceId)).allowWeb : false;
   for (;;) {
     // Resume any tool uses left from the last model turn.
     if (state.pending) {
@@ -362,7 +365,7 @@ export async function runAgentLoop(run: Run, state: AgentState, w: MessageWriter
       system: o.system,
       messages: state.transcript,
       tools: o.tools,
-      webSearch: o.webSearch,
+      webSearch: o.webSearch && webAllowed,
       onText: o.streamText
         ? (d) => {
             if (!textBlock) {

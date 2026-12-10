@@ -210,7 +210,11 @@ optionally `X-Workspace-Id`. Full OpenAPI at **`/docs`** (JSON at `/docs/json`).
 | Governance | `GET/POST/PATCH/DELETE /policies`, `POST /policies/evaluate`, `GET /audit` (JSON or `?format=csv`), `GET /audit/verify` |
 | Developers | `GET/POST/DELETE /api-keys`, `GET/POST/PATCH/DELETE /webhooks`, `POST /webhooks/:id/test`, `GET /webhooks/:id/deliveries` |
 | Enterprise identity | `GET/PUT /workspace/sso`, `POST /workspace/sso/parse-metadata`, `POST/DELETE /workspace/scim-token`, `GET /auth/sso/discover`, `/auth/saml/:ws/{metadata,login,acs}`, `/scim/v2/{ServiceProviderConfig,ResourceTypes,Schemas,Users,Groups}` |
-| Ops | `GET /billing`, `GET /billing/ledger`, `POST /billing/topup`, `GET /analytics/overview`, `GET /notifications`, `POST /notifications/read` |
+| Ops | `GET /billing`, `GET /billing/ledger`, `GET /billing/limits`, `POST /billing/topup`, `GET /analytics/overview`, `GET /notifications`, `POST /notifications/read` |
+| Proactive | `GET /suggestions`, `POST /suggestions/refresh`, `POST /suggestions/:id/{accept,dismiss}` |
+| Packs | `GET /packs`, `POST /packs/:id/{install,uninstall}` (department packs of AI Employees, knowledge and policies) |
+| Compliance & support | `GET /workspace/compliance`, `GET /workspace/support-access`, `POST /workspace/support-access/:id/{approve,deny,revoke}` |
+| Platform console (staff only) | `/admin/{me,overview,health,audit}`, `/admin/tenants` (list, detail, create, plan/credits/trial/flags/notes, suspend, reactivate, delete), `/admin/tenants/:id/support-access`, `/admin/support-grants/:id/session`, `/admin/users` (+ `sign-out`, `reset-mfa`, `block`, `unblock`), `/admin/announcements`, `/admin/staff`; `GET /announcements` for everyone |
 
 **SSE event types:** `thread.created|updated|deleted`, `message.created|updated`, `run.created|updated`,
 `approval.created|updated`, `notification.created`, `connection.updated|deleted`, `queue.updated`,
@@ -243,12 +247,20 @@ its `approvers` field (e.g. "Owner"). API keys act with builder rights limited t
 - Audit log is append-only and hash-chained per workspace (`GET /v1/audit/verify`).
 - Helmet headers, CORS allow-list, rate limiting (stricter on auth), request IDs, log redaction, generated HTML artifacts served with `CSP: sandbox`.
 - Production boot fails if `JWT_SECRET` / `ENCRYPTION_KEY` are left at their defaults.
+- Regulated-data mode, spend limits and consented support access: see **[docs/TRUST.md](docs/TRUST.md)**.
+
+## Platform console
+
+Anvita staff manage clients at `/admin` in the web app. Bootstrap the first super admins with
+`PLATFORM_ADMIN_EMAILS` (comma-separated; each needs an account and 2-step verification), then add
+support and billing staff from the console. Everything staff do is recorded in the platform audit
+log, and tenant-visible actions in the workspace's audit log too.
 
 ## Testing
 
 ```bash
 createdb anvita_test     # or set TEST_DATABASE_URL
-npm test                 # 141 integration + unit tests against real Postgres (with pgvector)
+npm test                 # 200+ integration + unit tests against real Postgres (with pgvector)
 npm run typecheck
 ```
 
@@ -277,4 +289,5 @@ Full guide: **[docs/DEPLOY.md](docs/DEPLOY.md)** — environments, variables, pr
 
 - Connector accounts and provider keys per deployment (each app's credentials are added by your team in Integrations; the drivers are in place).
 - More voice providers (Exotel, Plivo) behind the `VoiceProvider` interface in `src/channels/voice.ts`; Bedrock / Vertex model providers in `src/runtime/model.ts`.
-- A platform-operator (super admin) console; SAML single logout; interactive MCP OAuth (servers take a bearer token today).
+- SAML single logout; interactive MCP OAuth (servers take a bearer token today).
+- Third-party audits (SOC 2, ISO 27001) and a HIPAA BAA programme before selling regulated-data mode to US healthcare.

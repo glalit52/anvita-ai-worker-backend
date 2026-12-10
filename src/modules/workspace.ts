@@ -4,14 +4,14 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { config } from "../config.js";
 import { db } from "../db/client.js";
-import { memberships, users, workspaces } from "../db/schema.js";
+import { memberships, ssoConfigs, users, workspaces } from "../db/schema.js";
 import { sha256 } from "../lib/crypto.js";
 import { assertFound, badRequest, conflict, forbidden } from "../lib/errors.js";
 import { newId, randomString } from "../lib/ids.js";
 import { auth } from "../plugins/auth.js";
 import { audit } from "../services/audit.js";
 import { forgetModelSettings } from "../services/model-settings.js";
-import { forgetPolicy, ipAllowed, policyFrom, validRange } from "../services/security.js";
+import { forgetPolicy, ipAllowed, policyFrom, REGULATED_MODES, securityPolicy, validRange } from "../services/security.js";
 import { revokeAllSessions } from "../services/sessions.js";
 import { getBalance } from "../services/credits.js";
 import { sendEmail } from "../services/email.js";
@@ -38,6 +38,38 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   /** Free-form workspace settings (the web app's `useSetting` keys). */
+  /**
+   * Compliance posture: which controls are on, for regulated-data mode and for security reviews.
+   * Each check is "ok", "warn" (recommended, off) or "info".
+   */
+  app.get("/workspace/compliance", { preHandler: app.authorize("workspace:read"), schema: { tags } }, async (req) => {
+    const ws = auth(req).workspaceId;
+    const [row] = await db.select({ settings: workspaces.settings, region: workspaces.region }).from(workspaces).where(eq(workspaces.id, ws));
+    const settings = (row?.settings ?? {}) as Record<string, unknown>;
+    const p = await securityPolicy(ws);
+    const [sso] = await db.select({ enabled: ssoConfigs.enabled }).from(ssoConfigs).where(eq(ssoConfigs.workspaceId, ws));
+    const members = await db.select({ mfa: users.mfaEnabled }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.workspaceId, ws), eq(memberships.status, "active")));
+    const withMfa = members.filter((m) => m.mfa).length;
+    const mode = String(settings["compliance.mode"] ?? "off");
+    const c = (id: string, label: string, ok: boolean, detail: string, required = p.regulated) => ({ id, label, status: ok ? "ok" : required ? "warn" : "info", detail });
+    return {
+      mode,
+      regulated: p.regulated,
+      checks: [
+        c("pii", "PII redaction in logs and audit", p.piiRedaction, p.regulated ? "Always on in regulated-data mode" : "Aadhaar, PAN, phone, card and bank numbers are masked"),
+        c("approvals", "Human approval for anything sent outside", p.regulated, p.regulated ? "Every external action waits for an admin" : "Set by your policies"),
+        c("web", "Web search", !p.allowWeb || !p.regulated, p.allowWeb ? "Agents may search the web" : "Off: prompts stay inside Anvita"),
+        c("mfa", "2-step verification required", p.mfa, `${withMfa} of ${members.length} members use it${p.mfa ? "" : "; require it in Settings → Security"}`),
+        c("sso", "Single sign-on", !!sso?.enabled, sso?.enabled ? "SAML SSO is on" : "Not configured"),
+        c("retention", "Data retention period", !!p.retentionDays, p.retentionDays ? `Conversations deleted after ${p.retentionDays} days` : "Kept until deleted"),
+        c("session", "Session time limit", !!p.sessionHours, p.sessionHours ? `Sign in again after ${p.sessionHours} h` : "No limit"),
+        c("ip", "IP allowlist", !!p.ipAllowlist, p.ipAllowlist ? `${p.ipAllowlist.length} ranges` : "Any network", false),
+        { id: "region", label: "Data region", status: "info", detail: row?.region ?? "India (Mumbai)" },
+        { id: "audit", label: "Audit log", status: "ok", detail: "Every action, approval and setting change is recorded" },
+      ],
+    };
+  });
+
   app.get("/workspace/settings", { preHandler: app.authorize("workspace:read"), schema: { tags } }, async (req) => {
     const [ws] = await db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, auth(req).workspaceId));
     return ws?.settings ?? {};
@@ -47,6 +79,13 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     const a = auth(req);
     const b = req.body;
     if (b["support.access"] !== undefined && !["ask", "always", "never"].includes(String(b["support.access"]))) throw badRequest("support.access must be ask, always or never");
+    if (b["compliance.mode"] !== undefined && !["off", "healthcare", "regulated"].includes(String(b["compliance.mode"]))) throw badRequest("compliance.mode must be off, healthcare or regulated");
+    if (b["security.piiRedaction"] === false) {
+      const [cur] = await db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, a.workspaceId));
+      const mode = String(b["compliance.mode"] ?? (cur?.settings as Record<string, unknown>)?.["compliance.mode"] ?? "off");
+      if (REGULATED_MODES.includes(mode)) throw badRequest("PII redaction stays on while regulated-data mode is on");
+    }
+    if (REGULATED_MODES.includes(String(b["compliance.mode"] ?? ""))) await assertFeature(a.workspaceId, "piiRedaction");
     // Plan features
     if (b["security.ipAllowlist"] === true) await assertFeature(a.workspaceId, "ipAllowlist");
     if (b["security.piiRedaction"] === true) await assertFeature(a.workspaceId, "piiRedaction");
