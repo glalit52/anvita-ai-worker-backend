@@ -120,6 +120,13 @@
       "when": 1796906264094,
       "tag": "0016_platform_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796908137873,
+      "tag": "0017_automation_suggestions",
+      "breakpoints": true
     }
   ]
 }

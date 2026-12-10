@@ -61,6 +61,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       if (b["security.ipAllowlist"] === true && !raw.length) throw badRequest("Add at least one IP range before turning on the allowlist");
       if (merged.ipAllowlist && !ipAllowed(req.ip, merged.ipAllowlist)) throw badRequest(`Your current IP (${req.ip}) isn't in the list — add it so you don't lock yourself out`);
     }
+    for (const k of ["billing.monthlyCap", "billing.runCap"]) {
+      if (b[k] === undefined) continue;
+      const n = Number(b[k]);
+      if (!(Number.isInteger(n) && n >= 0 && n <= 1_000_000_000)) throw badRequest(`${k} must be a whole number of credits (0 = no limit)`);
+    }
     for (const k of ["security.sessionHours", "security.retentionDays"]) {
       if (b[k] === undefined) continue;
       const n = Number(b[k]);

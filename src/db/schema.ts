@@ -811,3 +811,22 @@ export const announcements = pgTable("announcements", {
   createdBy: text("created_by"),
   createdAt: createdAt(),
 });
+
+/** Proactive suggestions: recurring requests Anvita noticed in chat that a Worker could take over. */
+export const automationSuggestions = pgTable("automation_suggestions", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Stable key for the request pattern, so a dismissed suggestion isn't suggested again. */
+  fingerprint: text("fingerprint").notNull(),
+  title: text("title").notNull(),
+  evidence: text("evidence").notNull(),
+  prompt: text("prompt").notNull(),
+  examples: jsonb("examples").$type<string[]>().notNull().default([]),
+  apps: jsonb("apps").$type<string[]>().notNull().default([]),
+  templateId: text("template_id"),
+  occurrences: integer("occurrences").notNull(),
+  status: text("status").$type<"open" | "accepted" | "dismissed">().notNull().default("open"),
+  decidedBy: text("decided_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("automation_suggestions_fp_idx").on(t.workspaceId, t.fingerprint)]);

@@ -32,6 +32,10 @@ export function registerJobHandlers() {
   registerJob("platform.purge", async () => {
     await purgeDeletedWorkspaces();
   });
+  registerJob("suggestions.mine", async () => {
+    const { mineAllWorkspaces } = await import("../services/suggestions.js");
+    await mineAllWorkspaces();
+  });
   registerJob("billing.cycle", async () => {
     await billingCycle();
   });
@@ -75,8 +79,11 @@ export async function schedulerTick(log: FastifyBaseLogger, now = new Date()) {
   // Catch-up for chunks that missed embedding (provider outage, pgvector enabled later…).
   if (now.getUTCMinutes() % 10 === 0) await enqueue("kb.embed", {}, { dedupeKey: `kb.embed:${minute.toISOString()}` }).catch(() => {});
 
-  // Daily, 02:35 IST: delete content past each workspace's retention period.
+  // Daily, 06:15 IST: delete workspaces whose scheduled deletion date has passed.
   if (now.getUTCHours() === 0 && now.getUTCMinutes() === 45) await enqueue("platform.purge", {}, { dedupeKey: `purge:${minute.toISOString()}` }).catch(() => {});
+  // Daily, 07:40 IST, before the workday: suggest automations for requests people keep repeating.
+  if (now.getUTCHours() === 2 && now.getUTCMinutes() === 10) await enqueue("suggestions.mine", {}, { dedupeKey: `suggest:${minute.toISOString()}` }).catch(() => {});
+  // Daily, 02:35 IST: delete content past each workspace's retention period.
   if (now.getUTCHours() === 0 && now.getUTCMinutes() === 15) await enqueue("billing.cycle", {}, { dedupeKey: `billing:${minute.toISOString()}` }).catch(() => {});
   if (now.getUTCHours() === 21 && now.getUTCMinutes() === 5) await enqueue("retention.apply", {}, { dedupeKey: `retention:${minute.toISOString()}` }).catch(() => {});
 

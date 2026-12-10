@@ -1,7 +1,7 @@
 import { and, eq, gte, sql } from "drizzle-orm";
-import { db, type Tx } from "../db/client.js";
+import { db, withoutTenant, type Tx } from "../db/client.js";
 import { creditLedger } from "../db/schema.js";
-import { paymentRequired } from "../lib/errors.js";
+import { AppError, paymentRequired } from "../lib/errors.js";
 
 export interface Balance { creditsTotal: number; creditsUsed: number; remaining: number }
 
@@ -31,6 +31,7 @@ export async function charge(workspaceId: string, credits: number, ref: { type: 
 export async function assertCredits(workspaceId: string, needed = 1) {
   const b = await getBalance(workspaceId);
   if (b.remaining < needed) throw paymentRequired(`This workspace is out of credits (${b.remaining} left). Top up in Settings → Billing.`);
+  await assertWithinCap(workspaceId, needed);
 }
 
 export async function usageByDay(workspaceId: string, days = 30) {
@@ -80,4 +81,68 @@ export async function checkUsageThresholds(workspaceId: string, justUsed: number
   if (ws?.settings?.["billing.alerts"] === false) return;
   const { notify } = await import("./notifications.js");
   await notify({ workspaceId, appId: "anvita", title: pct >= 100 ? "Your workspace has used all of its credits — top up to keep Workers running" : `Your workspace has used ${pct}% of its credits`, meta: `${b.remaining.toLocaleString("en-IN")} credits left`, href: "/settings/billing", minRole: "admin" });
+}
+
+// ─── Spend limits ──────────────────────────────────────────────────────────────
+// Workspace settings: `billing.monthlyCap` (credits per calendar month, IST; 0 = none) and
+// `billing.runCap` (credits one run may use; 0 = none). Checked before work starts and between steps.
+
+export interface SpendLimits { monthlyCap: number; runCap: number }
+
+export async function spendLimits(workspaceId: string): Promise<SpendLimits> {
+  const { workspaces } = await import("../db/schema.js");
+  const [ws] = await db.select({ settings: workspaces.settings }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const s = (ws?.settings ?? {}) as Record<string, unknown>;
+  const n = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  return { monthlyCap: n(s["billing.monthlyCap"]), runCap: n(s["billing.runCap"]) };
+}
+
+/** Credits used this calendar month (India time). */
+export async function monthUsage(workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ used: sql<number>`coalesce(-sum(${creditLedger.delta}), 0)::int` })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.workspaceId, workspaceId), eq(creditLedger.reason, "usage"), sql`${creditLedger.createdAt} >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')`));
+  return Number(row?.used ?? 0);
+}
+
+const capWarned = new Map<string, string>();
+
+/** Refuse new work once the monthly cap is reached (the same check as running out of credits). */
+export async function assertWithinCap(workspaceId: string, needed = 0) {
+  const { monthlyCap } = await spendLimits(workspaceId);
+  if (!monthlyCap) return;
+  const used = await monthUsage(workspaceId);
+  if (used + needed > monthlyCap) {
+    await warnCapReached(workspaceId, used, monthlyCap);
+    throw new AppError(402, "spend_cap_reached", `This workspace has reached its monthly spend limit (${monthlyCap.toLocaleString("en-IN")} credits). An admin can raise it in Settings → Billing.`);
+  }
+}
+
+/** Between steps of a run: stop it if it went past its own limit or the monthly cap. */
+export async function enforceRunBudget(workspaceId: string, runId: string) {
+  const { monthlyCap, runCap } = await spendLimits(workspaceId);
+  if (runCap) {
+    const [row] = await db.select({ used: sql<number>`coalesce(-sum(${creditLedger.delta}), 0)::int` }).from(creditLedger).where(and(eq(creditLedger.workspaceId, workspaceId), eq(creditLedger.refType, "run"), eq(creditLedger.refId, runId)));
+    const used = Number(row?.used ?? 0);
+    if (used >= runCap) throw new BudgetExceeded(`Stopped: this run used ${used.toLocaleString("en-IN")} credits, over the workspace's per-run limit of ${runCap.toLocaleString("en-IN")}`);
+  }
+  if (monthlyCap) {
+    const used = await monthUsage(workspaceId);
+    if (used >= monthlyCap) {
+      await warnCapReached(workspaceId, used, monthlyCap);
+      throw new BudgetExceeded(`Stopped: the workspace reached its monthly spend limit of ${monthlyCap.toLocaleString("en-IN")} credits`);
+    }
+  }
+}
+
+export class BudgetExceeded extends Error {}
+
+async function warnCapReached(workspaceId: string, used: number, cap: number) {
+  const month = new Date().toISOString().slice(0, 7);
+  if (capWarned.get(workspaceId) === month) return;
+  capWarned.set(workspaceId, month);
+  const { notify } = await import("./notifications.js");
+  // Outside the request's transaction: the request that hit the cap is refused and rolled back.
+  await withoutTenant(() => notify({ workspaceId, appId: "anvita", title: "Monthly spend limit reached — Workers are paused until next month or until the limit is raised", meta: `${used.toLocaleString("en-IN")} of ${cap.toLocaleString("en-IN")} credits used`, href: "/settings/billing", minRole: "admin" })).catch(() => {});
 }

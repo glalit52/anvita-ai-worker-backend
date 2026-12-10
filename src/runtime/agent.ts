@@ -8,7 +8,7 @@ import { artifacts, connections, memories, messages, runs, threads, workers, wor
 import { enqueue } from "../jobs/queue.js";
 import { artifactCard } from "../services/artifacts.js";
 import { workspaceStatus } from "../services/platform.js";
-import { checkUsageThresholds, charge, tokenCredits } from "../services/credits.js";
+import { checkUsageThresholds, charge, enforceRunBudget, tokenCredits } from "../services/credits.js";
 import { publish } from "../services/events.js";
 import { notify } from "../services/notifications.js";
 import { emitWebhook } from "../services/webhooks.js";
@@ -345,6 +345,13 @@ export async function runAgentLoop(run: Run, state: AgentState, w: MessageWriter
     const [current] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.id));
     if (current?.status === "cancelled") return { kind: "cancelled" };
     if (state.turns >= maxTurns) return { kind: "failed", error: `Step limit (${maxTurns}) reached` };
+    if (state.turns > 0) {
+      try {
+        await enforceRunBudget(run.workspaceId, run.id);
+      } catch (e) {
+        return { kind: "failed", error: (e as Error).message };
+      }
+    }
 
     // Model turn — chat runs stream text into a fresh text block.
     let textBlock: { type: "text"; text: string } | null = null;
