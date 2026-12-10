@@ -105,7 +105,9 @@ const R_FACTORS: Record<number, number[]> = {
 export function auditSample(o: { population: number | unknown[]; confidence?: 90 | 95 | 99; tolerableRate?: number; expectedDeviations?: number; seed?: number }) {
   const items = Array.isArray(o.population) ? o.population : null;
   const size = items ? items.length : Number(o.population);
-  if (!size || size < 1) throw new Error("population must be a list of items or a positive count");
+  // Nothing to test (e.g. no flagged entries this period) is a result, not an error.
+  if (size === 0) return { populationSize: 0, confidence: o.confidence ?? 95, tolerableRate: o.tolerableRate ?? 0.05, expectedDeviations: 0, sampleSize: 0, seed: o.seed ?? 20_261_209, selectedIndexes: [] as number[], selected: items ? [] : undefined, method: "Empty population — nothing to sample" };
+  if (!Number.isFinite(size) || size < 1) throw new Error("population must be a list of items or a positive count");
   const conf = o.confidence ?? 95;
   const tol = o.tolerableRate ?? 0.05;
   if (!(tol > 0 && tol < 1)) throw new Error("tolerableRate must be between 0 and 1 (e.g. 0.05)");

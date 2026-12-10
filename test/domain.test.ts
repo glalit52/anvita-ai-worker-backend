@@ -72,6 +72,8 @@ describe("finance and audit", () => {
     expect(auditSample({ population: 1000, confidence: 95, tolerableRate: 0.05 }).selectedIndexes).toEqual(a.selectedIndexes);
     expect(auditSample({ population: 1000, confidence: 95, tolerableRate: 0.05, expectedDeviations: 1 }).sampleSize).toBe(95);
     expect(auditSample({ population: ["a", "b", "c"], tolerableRate: 0.05 }).selected).toHaveLength(3);
+    expect(auditSample({ population: [] }).sampleSize).toBe(0);
+    expect(() => auditSample({ population: -4 })).toThrow();
   });
 
   it("reconciles bank vs ledger, finds duplicate vendors and ages receivables", () => {
@@ -107,6 +109,9 @@ describe("HR and payroll", () => {
     expect(r.rows[0].flags[0]).toMatch(/under 50%/);
     expect(r.rows[1]).toMatchObject({ esi: { applies: true, employee: 135, employer: 585 }, professionalTax: 0, pf: { employee: 1080 } });
     expect(r.rows[2].flags.join()).toMatch(/opt-out isn't allowed/);
+    // Messy rows (e.g. mapped by AI from a sheet) are flagged, not fatal.
+    const messy = payrollCheck([{ id: "E9", name: "X", basic: "12,000" as never, gross: "" as never } as never]);
+    expect(messy.rows[0].flags.join()).toMatch(/State missing.*Gross pay missing/);
   });
 });
 

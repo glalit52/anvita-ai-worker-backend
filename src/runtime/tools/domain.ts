@@ -65,7 +65,11 @@ export const DOMAIN_TOOLS: ToolDef[] = [
     required: ["payments"],
     label: (i) => `TDS on ${list(i.payments).length} payments`,
     run: (i) => {
-      const rows = list(i.payments).map((p) => ({ payee: p.payee ?? null, ...computeTds(p) }));
+      const rows = list(i.payments).map((p) =>
+        !p.section || /^(none|na|n\/a|-)$/i.test(String(p.section).trim())
+          ? { payee: p.payee ?? null, section: "none", applicable: false, rate: 0, tds: 0, netPayable: Number(p.amount) || 0, reason: "No TDS section applies" }
+          : { payee: p.payee ?? null, ...computeTds({ ...p, amount: Number(p.amount) || 0, panAvailable: p.panAvailable === undefined ? undefined : p.panAvailable !== false && String(p.panAvailable) !== "false" }) },
+      );
       return { rows, totalTds: rows.reduce((a, r) => a + r.tds, 0) };
     },
     summary: (o) => `TDS ₹${o.totalTds.toLocaleString("en-IN")} on ${o.rows.length} payments`,
@@ -123,15 +127,20 @@ export const DOMAIN_TOOLS: ToolDef[] = [
     run: (i) => bankReconcile(list(i.bank), list(i.ledger), i),
     summary: (o) => `${o.summary.matched} matched · ${o.summary.unmatchedBank + o.summary.unmatchedLedger} reconciling items`,
   }),
-  domainTool<{ vendors: any[] }>({
+  domainTool<{ vendors: any[]; candidate?: Record<string, string> }>({
     name: "finance_duplicate_vendors",
     action: "finance.vendors.duplicates",
     description: "Find duplicate vendors in the vendor master: same GSTIN, PAN or bank account, or near-identical names (a common fraud and double-payment risk).",
-    properties: { vendors: arr("Vendors: id, name, gstin, pan, bankAccount, ifsc") },
+    properties: { vendors: arr("Vendors: id, name, gstin, pan, bankAccount, ifsc"), candidate: { type: "object", description: "A new vendor to check against the list (reported as id NEW)" } },
     required: ["vendors"],
-    label: (i) => `Checked ${list(i.vendors).length} vendors for duplicates`,
-    run: (i) => duplicateVendors(list(i.vendors)),
-    summary: (o) => `${o.duplicateGroups} duplicate groups`,
+    label: (i) => `Checked ${list(i.vendors).length + (i.candidate ? 1 : 0)} vendors for duplicates`,
+    run: (i) => {
+      const clean = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "" && x != null));
+      const vendors = [...(i.candidate?.name ? [{ ...clean(i.candidate), id: "NEW" }] : []), ...list(i.vendors).map((v, n) => ({ id: String(v.id ?? v.name ?? n), ...clean(v) }))] as Parameters<typeof duplicateVendors>[0];
+      const r = duplicateVendors(vendors);
+      return i.candidate?.name ? { ...r, candidateMatches: r.groups.filter((g) => g.ids.includes("NEW")) } : r;
+    },
+    summary: (o) => (o.candidateMatches ? `${o.candidateMatches.length} matches for the new vendor` : `${o.duplicateGroups} duplicate groups`),
   }),
   domainTool<{ invoices: any[]; asOf?: string }>({
     name: "finance_ar_ageing",
