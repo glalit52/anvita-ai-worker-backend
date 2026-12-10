@@ -2,7 +2,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { assertLimit } from "../services/plans.js";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { blankWorker, compileThread, workerFromDescription, workerFromTemplate } from "../catalog/factory.js";
+import { blankWorker, compileThread, cronFromTrigger, workerFromDescription, workerFromTemplate } from "../catalog/factory.js";
 import { templateById, templates } from "../catalog/index.js";
 import type { ChatBlock, Thread, Worker } from "../contracts/web.js";
 import { db } from "../db/client.js";
@@ -74,27 +74,6 @@ const workerPatch = z.object({
   engine: z.enum(["graph", "agent"]).optional(),
 });
 
-function cronFromTrigger(w: Pick<Worker, "interaction" | "nodes">): string | null {
-  if (w.interaction !== "scheduled") return null;
-  const c = w.nodes.find((n) => n.kind === "trigger")?.config?.cron;
-  if (typeof c !== "string") return "30 3 * * 1"; // Monday 09:00 IST
-  try {
-    parseCron(c);
-    // Templates express IST wall time; schedules are stored in UTC (IST = UTC+5:30).
-    const [m, h, dom, mon, dow] = c.split(/\s+/);
-    if (/^\d+$/.test(m) && /^\d+$/.test(h)) {
-      const ist = Number(h) * 60 + Number(m);
-      const total = (ist - 330 + 1440) % 1440;
-      // Crossing midnight backwards moves the weekday back by one.
-      const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-      const shiftDow = (d: string) => d.replace(/[A-Za-z]{3}|\d/g, (x) => { const i = /\d/.test(x) ? Number(x) % 7 : days.indexOf(x.toUpperCase()); return i < 0 ? x : days[(i + 6) % 7]; });
-      return [String(total % 60), String(Math.floor(total / 60)), dom, mon, ist < 330 && dow !== "*" ? shiftDow(dow) : dow].join(" ");
-    }
-    return c;
-  } catch {
-    return null;
-  }
-}
 
 async function loadWorker(workspaceId: string, id: string) {
   return assertFound((await db.select().from(workers).where(and(eq(workers.id, id), eq(workers.workspaceId, workspaceId))))[0], "Worker");

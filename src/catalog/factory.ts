@@ -3,6 +3,7 @@ import type { InteractionType, Template, Thread, Worker, WorkerEdge, WorkerNode 
 import { appById } from "./index.js";
 import { TOOLS } from "../runtime/tools/index.js";
 import { workflowTemplateById } from "../workflow/templates.js";
+import { parseCron } from "../services/workers.js";
 
 const uid = () => Math.random().toString(36).slice(2, 8);
 
@@ -261,4 +262,27 @@ export function compileThread(thread: Thread, name: string, owner: string, sched
     },
     owner,
   );
+}
+
+/** A scheduled Worker's cron in UTC, from its trigger step (templates write IST wall time). */
+export function cronFromTrigger(w: Pick<Worker, "interaction" | "nodes">): string | null {
+  if (w.interaction !== "scheduled") return null;
+  const c = w.nodes.find((n) => n.kind === "trigger")?.config?.cron;
+  if (typeof c !== "string") return "30 3 * * 1"; // Monday 09:00 IST
+  try {
+    parseCron(c);
+    // Templates express IST wall time; schedules are stored in UTC (IST = UTC+5:30).
+    const [m, h, dom, mon, dow] = c.split(/\s+/);
+    if (/^\d+$/.test(m) && /^\d+$/.test(h)) {
+      const ist = Number(h) * 60 + Number(m);
+      const total = (ist - 330 + 1440) % 1440;
+      // Crossing midnight backwards moves the weekday back by one.
+      const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+      const shiftDow = (d: string) => d.replace(/[A-Za-z]{3}|\d/g, (x) => { const i = /\d/.test(x) ? Number(x) % 7 : days.indexOf(x.toUpperCase()); return i < 0 ? x : days[(i + 6) % 7]; });
+      return [String(total % 60), String(Math.floor(total / 60)), dom, mon, ist < 330 && dow !== "*" ? shiftDow(dow) : dow].join(" ");
+    }
+    return c;
+  } catch {
+    return null;
+  }
 }
