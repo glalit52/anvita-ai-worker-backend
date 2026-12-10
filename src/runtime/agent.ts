@@ -7,6 +7,7 @@ import { db, sqlClient } from "../db/client.js";
 import { artifacts, connections, memories, messages, runs, threads, workers, workspaces } from "../db/schema.js";
 import { enqueue } from "../jobs/queue.js";
 import { artifactCard } from "../services/artifacts.js";
+import { workspaceStatus } from "../services/platform.js";
 import { checkUsageThresholds, charge, tokenCredits } from "../services/credits.js";
 import { publish } from "../services/events.js";
 import { notify } from "../services/notifications.js";
@@ -406,6 +407,8 @@ export async function runAgentLoop(run: Run, state: AgentState, w: MessageWriter
 async function drive(runId: string, log: FastifyBaseLogger) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run || ["succeeded", "failed", "cancelled"].includes(run.status)) return;
+  // Suspended tenants' runs are held; reactivation re-queues them.
+  if ((await workspaceStatus(run.workspaceId)).status !== "active") return;
   if ((run.state as { engine?: string }).engine === "graph") return advanceWorkflow(run, log);
   const state = run.state as unknown as AgentState;
   const w = new MessageWriter(run, run.assistantMessageId);

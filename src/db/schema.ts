@@ -41,6 +41,9 @@ export const users = pgTable("users", {
   quietHours: boolean("quiet_hours").notNull().default(false),
   /** E.164 digits without "+", for WhatsApp approval requests. */
   phone: text("phone"),
+  /** Set by platform staff: the person can't sign in anywhere (abuse, compromise). */
+  blockedAt: ts("blocked_at"),
+  blockedReason: text("blocked_reason"),
   /** Two-step verification (TOTP, RFC 6238). Secrets are AES-GCM encrypted; recovery codes stored as SHA-256. */
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   totpSecretEnc: text("totp_secret_enc"),
@@ -61,6 +64,13 @@ export const workspaces = pgTable("workspaces", {
   settings: jsonb("settings").$type<Record<string, string | number | boolean>>().notNull().default({}),
   installedPacks: text("installed_packs").array().notNull().default(sql`'{}'::text[]`),
   renewsAt: ts("renews_at"),
+  /** Platform lifecycle, set by platform staff only: suspended workspaces can't be used; deletion is scheduled. */
+  status: text("status").$type<"active" | "suspended" | "pending_deletion">().notNull().default("active"),
+  statusReason: text("status_reason"),
+  deletionScheduledAt: ts("deletion_scheduled_at"),
+  /** Feature flags and notes set by platform staff (not editable by the tenant). */
+  platformFlags: jsonb("platform_flags").$type<Record<string, boolean>>().notNull().default({}),
+  platformNotes: text("platform_notes"),
   /** Bring-your-own Anthropic API key (AES-GCM). Calls for this workspace use it; tokens aren't charged as credits. */
   modelKeyEnc: text("model_key_enc"),
   modelKeyHint: text("model_key_hint"),
@@ -748,3 +758,56 @@ export const channelEndpoints = pgTable("channel_endpoints", {
   createdBy: text("created_by"),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("channel_endpoints_key_uq").on(t.key), index("channel_endpoints_ws_idx").on(t.workspaceId)]);
+
+// ─── Platform (operator) administration ────────────────────────────────────────
+
+/** Anvita staff who operate the platform. Never visible to tenants. */
+export const platformStaff = pgTable("platform_staff", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").$type<"superadmin" | "support" | "billing">().notNull(),
+  createdBy: text("created_by"),
+  createdAt: createdAt(),
+});
+
+/**
+ * Staff access to a tenant's data: requested by staff, approved by a workspace owner (or
+ * automatic when the workspace allows standing support access), time-boxed and read-only.
+ */
+export const supportGrants = pgTable("support_grants", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  staffUserId: text("staff_user_id").notNull(),
+  staffName: text("staff_name").notNull(),
+  reason: text("reason").notNull(),
+  status: text("status").$type<"requested" | "active" | "denied" | "revoked" | "expired">().notNull(),
+  hours: integer("hours").notNull(),
+  decidedBy: text("decided_by"),
+  decidedAt: ts("decided_at"),
+  expiresAt: ts("expires_at"),
+  createdAt: createdAt(),
+}, (t) => [index("support_grants_ws_idx").on(t.workspaceId, t.createdAt)]);
+
+/** Everything platform staff do, across tenants. */
+export const platformAudit = pgTable("platform_audit", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  actorUserId: text("actor_user_id"),
+  actorEmail: text("actor_email"),
+  action: text("action").notNull(),
+  targetWorkspaceId: text("target_workspace_id"),
+  target: text("target").notNull().default(""),
+  payload: jsonb("payload"),
+  ip: text("ip"),
+  createdAt: createdAt(),
+}, (t) => [index("platform_audit_created_idx").on(t.createdAt), index("platform_audit_ws_idx").on(t.targetWorkspaceId)]);
+
+/** Platform-wide banners (maintenance, new features) shown to every signed-in user. */
+export const announcements = pgTable("announcements", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  level: text("level").$type<"info" | "warning" | "critical">().notNull().default("info"),
+  startsAt: ts("starts_at").notNull(),
+  endsAt: ts("ends_at"),
+  createdBy: text("created_by"),
+  createdAt: createdAt(),
+});

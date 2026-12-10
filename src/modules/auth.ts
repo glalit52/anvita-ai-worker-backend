@@ -93,6 +93,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post("/auth/login", { ...loginLimit, schema: { tags, security: [], body: z.object({ email, password: z.string().min(1) }) } }, async (req) => {
     const [u] = await db.select().from(users).where(eq(users.email, req.body.email));
     if (!u || !(await verifyPassword(req.body.password, u.passwordHash))) throw unauthorized("Email or password is incorrect");
+    if (u.blockedAt) throw new AppError(403, "account_blocked", "This account has been blocked. Contact support@anvita.ai.");
     // Organisations that enforce SAML don't allow password sign-in for their domains.
     const sso = await ssoForEmail(req.body.email);
     if (sso?.enforced) throw new AppError(403, "sso_required", "Your organisation requires single sign-on", { loginUrl: samlLoginUrl(sso.workspaceId) });

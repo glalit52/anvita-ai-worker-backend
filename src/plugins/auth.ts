@@ -10,6 +10,7 @@ import { AppError, forbidden, unauthorized } from "../lib/errors.js";
 import { ipAllowed, securityPolicy } from "../services/security.js";
 import { sessionActive } from "../services/sessions.js";
 import { can, type Permission } from "../services/rbac.js";
+import { readSupportToken, workspaceStatus } from "../services/platform.js";
 
 export interface AuthContext {
   userId: string | null;
@@ -24,6 +25,8 @@ export interface AuthContext {
   sessionId?: string;
   authTime?: Date;
   amr?: string;
+  /** Set for platform support staff viewing a tenant under an approved, read-only grant. */
+  support?: { grantId: string; staffUserId: string };
 }
 
 declare module "fastify" {
@@ -89,6 +92,12 @@ async function resolve(req: FastifyRequest, requireWorkspace: boolean): Promise<
     return { userId: null, userName: `API key · ${key.name}`, email: null, workspaceId: key.workspaceId, role: KEY_ROLE, apiKeyId: key.id, scopes: key.scope.split(",").map((s) => s.trim()) };
   }
 
+  // Read-only support sessions (platform staff with an approved grant).
+  if (requireWorkspace) {
+    const sup = await readSupportToken(token);
+    if (sup) return { userId: sup.staffUserId, userName: `Anvita Support · ${sup.staffName}`, email: sup.staffEmail, workspaceId: sup.workspaceId, role: "viewer", support: { grantId: sup.grantId, staffUserId: sup.staffUserId } };
+  }
+
   const claims = await verifyAccessToken(token);
   const userId = claims.sub;
   // Signed-out or revoked sessions stop working immediately, not when the access token expires.
@@ -96,6 +105,7 @@ async function resolve(req: FastifyRequest, requireWorkspace: boolean): Promise<
   const session = { sessionId: claims.sid, authTime: claims.authTime, amr: claims.amr };
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw unauthorized("User no longer exists");
+  if (user.blockedAt) throw new AppError(403, "account_blocked", "This account has been blocked. Contact support@anvita.ai.");
 
   const wanted = req.headers["x-workspace-id"];
   const where = typeof wanted === "string" && wanted
@@ -118,6 +128,13 @@ async function resolve(req: FastifyRequest, requireWorkspace: boolean): Promise<
 /** Workspace security policies: IP allowlist, maximum session age, two-step verification. */
 async function enforcePolicy(req: FastifyRequest, ctx: AuthContext) {
   if (!ctx.workspaceId) return;
+  if (ctx.support) {
+    // Support staff can look, never change.
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) throw new AppError(403, "support_read_only", "Support sessions are read-only");
+    return;
+  }
+  const st = await workspaceStatus(ctx.workspaceId);
+  if (st.status !== "active") throw new AppError(403, "workspace_suspended", st.status === "pending_deletion" ? "This workspace is scheduled for deletion. Contact support@anvita.ai to restore it." : `This workspace is suspended${st.reason ? `: ${st.reason}` : ""}. Contact support@anvita.ai.`);
   const p = await securityPolicy(ctx.workspaceId);
   if (p.ipAllowlist && !ipAllowed(req.ip, p.ipAllowlist)) throw new AppError(403, "ip_not_allowed", `Access from ${req.ip} isn't allowed by this workspace's IP allowlist`);
   if (ctx.apiKeyId) return;
@@ -150,6 +167,7 @@ export default fp(async (app: FastifyInstance) => {
 
   app.decorate("authorize", (perm?: Permission) => async (req: FastifyRequest) => {
     const ctx = await resolve(req, true);
+    if (ctx.support && !["GET", "HEAD", "OPTIONS"].includes(req.method)) throw new AppError(403, "support_read_only", "Support sessions are read-only");
     if (ctx.apiKeyId ? !keyAllows(ctx.scopes ?? [], perm) : perm && !can(ctx.role, perm)) {
       throw forbidden(perm ? `Requires permission ${perm}` : undefined);
     }

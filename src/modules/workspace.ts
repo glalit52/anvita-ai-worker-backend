@@ -46,6 +46,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.patch("/workspace/settings", { preHandler: app.authorize("workspace:manage"), schema: { tags, body: z.record(z.string().max(100), z.union([z.string().max(2000), z.number(), z.boolean()])) } }, async (req) => {
     const a = auth(req);
     const b = req.body;
+    if (b["support.access"] !== undefined && !["ask", "always", "never"].includes(String(b["support.access"]))) throw badRequest("support.access must be ask, always or never");
     // Plan features
     if (b["security.ipAllowlist"] === true) await assertFeature(a.workspaceId, "ipAllowlist");
     if (b["security.piiRedaction"] === true) await assertFeature(a.workspaceId, "piiRedaction");
