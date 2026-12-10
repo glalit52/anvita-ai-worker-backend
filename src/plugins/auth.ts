@@ -93,7 +93,7 @@ async function resolve(req: FastifyRequest, requireWorkspace: boolean): Promise<
   }
 
   // Read-only support sessions (platform staff with an approved grant).
-  if (requireWorkspace) {
+  {
     const sup = await readSupportToken(token);
     if (sup) return { userId: sup.staffUserId, userName: `Anvita Support · ${sup.staffName}`, email: sup.staffEmail, workspaceId: sup.workspaceId, role: "viewer", support: { grantId: sup.grantId, staffUserId: sup.staffUserId } };
   }
@@ -179,6 +179,7 @@ export default fp(async (app: FastifyInstance) => {
   app.decorate("authenticateUser", async (req: FastifyRequest) => {
     const ctx = await resolve(req, false);
     if (!ctx.userId) throw forbidden("This endpoint requires a user session");
+    if (ctx.support && !["GET", "HEAD", "OPTIONS"].includes(req.method)) throw new AppError(403, "support_read_only", "Support sessions are read-only");
     req.auth = ctx;
   });
 });
