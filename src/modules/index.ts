@@ -16,9 +16,10 @@ import { channelEndpointRoutes, channelPublicRoutes } from "./channel-endpoints.
 import { publicApiRoutes } from "./public-api.js";
 import { adminRoutes, supportAccessRoutes } from "./admin.js";
 import { proactiveRoutes } from "./proactive.js";
+import { departmentRoutes } from "./packs.js";
 
 export const registerRoutes: FastifyPluginAsync = async (app) => {
-  for (const r of [authRoutes, workspaceRoutes, chatRoutes, approvalRoutes, integrationRoutes, customApiRoutes, workerRoutes, knowledgeRoutes, governanceRoutes, opsRoutes, channelEndpointRoutes, publicApiRoutes, supportAccessRoutes, proactiveRoutes]) await app.register(r);
+  for (const r of [authRoutes, workspaceRoutes, chatRoutes, approvalRoutes, integrationRoutes, customApiRoutes, workerRoutes, knowledgeRoutes, governanceRoutes, opsRoutes, channelEndpointRoutes, publicApiRoutes, supportAccessRoutes, proactiveRoutes, departmentRoutes]) await app.register(r);
   await app.register(workerHookRoutes);
   await app.register(channelRoutes);
   await app.register(billingHookRoutes);

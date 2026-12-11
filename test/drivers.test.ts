@@ -1,7 +1,8 @@
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DRIVERS, runLive } from "../src/connectors/index.js";
-import type { Credentials } from "../src/connectors/types.js";
+import { DOMAIN_CASES } from "./domain-cases/index.js";
+import { key, oauth, type Case } from "./domain-cases/types.js";
 
 /**
  * Every live driver against a mocked provider: right host + path, the app's auth header, and the
@@ -12,14 +13,8 @@ let original: Dispatcher;
 beforeAll(() => (original = getGlobalDispatcher()));
 afterAll(() => setGlobalDispatcher(original));
 
-const oauth = (extra: Record<string, string> = {}): Credentials => ({ kind: "oauth", accessToken: "tok", expiresAt: Date.now() + 3600_000, extra });
-const key = (fields: Record<string, string>): Credentials => ({ kind: "api_key", fields });
-
-interface Step { origin: string; path: string | RegExp; method?: string; reply: unknown; xml?: boolean }
-interface Case { times?: number; app: string; action: string; input: Record<string, unknown>; creds: Credentials; origin: string; path: string | RegExp; method?: string; auth: [string, string | RegExp]; reply: unknown; expect: Record<string, unknown>; xml?: boolean; before?: Step[] }
-
 const now = new Date().toISOString();
-const CASES: Case[] = [
+const CORE_CASES: Case[] = [
   { app: "gmail", action: "gmail.send", input: { to: ["a@b.com"], subject: "Hi ✓", body: "Body" }, creds: oauth(), origin: "https://gmail.googleapis.com", path: "/gmail/v1/users/me/messages/send", method: "POST", auth: ["authorization", "Bearer tok"], reply: { id: "m1", threadId: "t1" }, expect: { sent: true, id: "m1" } },
   { app: "gcal", action: "gcal.events.list", input: { days: 3 }, creds: oauth(), origin: "https://www.googleapis.com", path: /^\/calendar\/v3\/calendars\/primary\/events/, auth: ["authorization", "Bearer tok"], reply: { items: [{ summary: "Sync", start: { dateTime: now }, end: { dateTime: now } }] }, expect: { events: [{ title: "Sync", start: now, end: now, attendees: 0, location: undefined }] } },
   { app: "gdrive", action: "gdrive.files.search", input: { query: "it's GST" }, creds: oauth(), origin: "https://www.googleapis.com", path: /^\/drive\/v3\/files\?.*q=fullText\+contains\+%27it%5C%27s\+GST%27\+and\+trashed/, auth: ["authorization", "Bearer tok"], reply: { files: [{ id: "f", name: "GST.xlsx" }] }, expect: { files: [{ id: "f", name: "GST.xlsx" }] } },
@@ -82,6 +77,8 @@ const CASES: Case[] = [
   { app: "workday", action: "workday.worker.time_off", input: { worker_id: "w1" }, creds: key({ host: "wd2.workday.com", tenant: "kesar", client_id: "c", client_secret: "s", refresh_token: "r" }), origin: "https://wd2.workday.com", path: "/ccx/api/absenceManagement/v1/kesar/balances?worker=w1&limit=50", auth: ["authorization", "Bearer wdtok"], reply: { total: 1, data: [{ quantity: 10, unit: { descriptor: "Days" }, timeOffPlan: { descriptor: "Annual" } }] }, expect: { balances: [{ plan: "Annual", balance: 10, unit: "Days" }] } },
   { app: "bigquery", action: "bigquery.query", input: { sql: "SELECT city, n FROM t LIMIT 2" }, creds: oauth({ project_id: "kesar" }), origin: "https://bigquery.googleapis.com", path: "/bigquery/v2/projects/kesar/queries", method: "POST", auth: ["authorization", "Bearer tok"], reply: { jobComplete: true, totalRows: "1", schema: { fields: [{ name: "city", type: "STRING" }, { name: "n", type: "INTEGER" }] }, rows: [{ f: [{ v: "Pune" }, { v: "42" }] }] }, expect: { row_count: 1, rows: [{ city: "Pune", n: 42 }], columns: ["city", "n"] } },
 ];
+
+const CASES: Case[] = [...CORE_CASES, ...DOMAIN_CASES];
 
 describe("live drivers", () => {
   it("covers every registered driver", () => {

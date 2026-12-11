@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { domainDemo } from "../../domains/demo.js";
 
 /**
  * Deterministic sample data used by the demo connector driver, so the product is fully usable
@@ -24,7 +25,7 @@ export function demoData(action: string, input: Record<string, unknown>): Record
   const r = rng(`${action}:${JSON.stringify(input)}`);
   const n = (min: number, max: number) => Math.round(min + r() * (max - min));
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
-  const base = { demo: true, note: "Sample data from the demo connector — connect a live account for real data." };
+  const base = { demo: true as const, note: "Sample data from the demo connector — connect a live account for real data." };
   switch (action) {
     case "hubspot.deals.search":
       return { ...base, total: n(18, 60), deals: Array.from({ length: 6 }, (_, i) => ({ id: `deal_${1000 + i}`, name: `${pick(COMPANIES)} — corporate gifting`, stage: pick(["Qualified", "Proposal sent", "Negotiation", "Closed won"]), amount_inr: n(80_000, 1_200_000), close_date: `2026-11-${String(n(1, 28)).padStart(2, "0")}` })) };
@@ -92,6 +93,6 @@ export function demoData(action: string, input: Record<string, unknown>): Record
     case "whatsapp.send_template":
       return { ...base, ok: true, done: true };
     default:
-      return { ...base, ok: true };
+      return domainDemo(action, input, { r, n, pick, base }) ?? { ...base, ok: true };
   }
 }

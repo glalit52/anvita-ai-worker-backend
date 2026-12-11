@@ -6,11 +6,12 @@ import { dataDrivers } from "./drivers/data.js";
 import { extraDrivers } from "./drivers/extra.js";
 import { financeDrivers } from "./drivers/finance.js";
 import { hrDrivers } from "./drivers/hr.js";
+import { DOMAIN_DRIVERS } from "../domains/connectors.js";
 import { credentialGetter, makeCaller } from "./http.js";
 import { connectorFor } from "./providers.js";
 import type { Credentials, Driver } from "./types.js";
 
-export const DRIVERS: Record<string, Driver> = { ...googleDrivers, ...businessDrivers, ...otherDrivers, ...extraDrivers, ...financeDrivers, ...hrDrivers, ...dataDrivers };
+export const DRIVERS: Record<string, Driver> = { ...googleDrivers, ...businessDrivers, ...otherDrivers, ...extraDrivers, ...financeDrivers, ...hrDrivers, ...dataDrivers, ...DOMAIN_DRIVERS };
 
 /** Parse stored credentials; legacy `{botToken}` blobs become API-key credentials. */
 export function parseCredentials(enc: string | null | undefined): Credentials | null {

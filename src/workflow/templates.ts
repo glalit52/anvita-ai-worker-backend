@@ -1,4 +1,5 @@
 import type { InteractionType } from "../contracts/web.js";
+import { DOMAIN_TEMPLATES } from "../domains/templates.js";
 import { e, tpl, type WorkflowTemplate } from "./template-kit.js";
 import { EMPLOYEE_TEMPLATES } from "./employees.js";
 
@@ -408,7 +409,7 @@ const ADS_GUARD = tpl(
   },
 );
 
-export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [SUPPORT, REPORT, INVOICE, IT, SDR, ONBOARD, RFP, RECRUIT, COLLECTIONS, COD, TRIAGE, STOCK, GST, STANDUP, PIPELINE, ADS_GUARD, ...EMPLOYEE_TEMPLATES];
+export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [SUPPORT, REPORT, INVOICE, IT, SDR, ONBOARD, RFP, RECRUIT, COLLECTIONS, COD, TRIAGE, STOCK, GST, STANDUP, PIPELINE, ADS_GUARD, ...EMPLOYEE_TEMPLATES, ...DOMAIN_TEMPLATES];
 export const workflowTemplateById = Object.fromEntries(WORKFLOW_TEMPLATES.map((t) => [t.meta.id, t])) as Record<string, WorkflowTemplate>;
 
 export type { InteractionType };
