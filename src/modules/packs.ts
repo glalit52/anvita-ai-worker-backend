@@ -12,6 +12,8 @@ import { auth } from "../plugins/auth.js";
 import { audit } from "../services/audit.js";
 
 /**
+ * Department library (`/v1/departments`): the deep, connector-backed catalog behind each
+ * department. Complements the one-click bundles at `/v1/packs` (services/packs.ts).
  * Domain packs ("hire a department"): browse the AI Employee bundles for security, compliance,
  * tax, HR, finance and audit, healthcare, marketing, sales and legal, then install one to add its
  * guardrail policies and skills. Workers are created from the pack's templates with
@@ -53,22 +55,22 @@ async function installedSet(workspaceId: string) {
   return new Set(ws?.installed ?? []);
 }
 
-export const packRoutes: FastifyPluginAsyncZod = async (app) => {
-  const tags = ["packs"];
+export const departmentRoutes: FastifyPluginAsyncZod = async (app) => {
+  const tags = ["departments"];
   const idParam = z.object({ id: z.string() });
 
-  app.get("/packs", { preHandler: app.authorize("workspace:read"), schema: { tags } }, async (req) => {
+  app.get("/departments", { preHandler: app.authorize("workspace:read"), schema: { tags } }, async (req) => {
     const inst = await installedSet(auth(req).workspaceId);
     return { data: DOMAIN_PACKS.map((p) => summary(p, inst.has(installKey(p)))) };
   });
 
-  app.get("/packs/:id", { preHandler: app.authorize("workspace:read"), schema: { tags, params: idParam } }, async (req) => {
+  app.get("/departments/:id", { preHandler: app.authorize("workspace:read"), schema: { tags, params: idParam } }, async (req) => {
     const p = assertFound(domainPackById[req.params.id], "Pack");
     return detail(p, (await installedSet(auth(req).workspaceId)).has(installKey(p)));
   });
 
   /** Install adds the pack's guardrail policies (skipping ones already present) and its skills. Idempotent. */
-  app.post("/packs/:id/install", { preHandler: app.authorize("policies:manage"), schema: { tags, params: idParam } }, async (req) => {
+  app.post("/departments/:id/install", { preHandler: app.authorize("policies:manage"), schema: { tags, params: idParam } }, async (req) => {
     const a = auth(req);
     const p = assertFound(domainPackById[req.params.id], "Pack");
     const names = p.policies.map((x) => policyName(p, x.name));
@@ -81,12 +83,12 @@ export const packRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.update(workspaces).set({ installedPacks: sql`array_append(array_remove(${workspaces.installedPacks}, ${installKey(p)}), ${installKey(p)})` }).where(eq(workspaces.id, a.workspaceId));
       return { policiesAdded: fresh.length, skillsAdded: p.skills.length };
     });
-    await audit({ workspaceId: a.workspaceId, actor: a.userName, actorId: a.userId, action: "pack.installed", target: p.name, ip: req.ip, payload: result });
+    await audit({ workspaceId: a.workspaceId, actor: a.userName, actorId: a.userId, action: "department.installed", target: p.name, ip: req.ip, payload: result });
     return { ...detail(p, true), ...result };
   });
 
   /** Uninstall removes the pack's skills and the policies it added (matched by name). Workers stay. */
-  app.post("/packs/:id/uninstall", { preHandler: app.authorize("policies:manage"), schema: { tags, params: idParam } }, async (req) => {
+  app.post("/departments/:id/uninstall", { preHandler: app.authorize("policies:manage"), schema: { tags, params: idParam } }, async (req) => {
     const a = auth(req);
     const p = assertFound(domainPackById[req.params.id], "Pack");
     await db.transaction(async (tx) => {
@@ -94,7 +96,7 @@ export const packRoutes: FastifyPluginAsyncZod = async (app) => {
       await tx.delete(skills).where(and(eq(skills.workspaceId, a.workspaceId), eq(skills.pack, installKey(p))));
       await tx.update(workspaces).set({ installedPacks: sql`array_remove(${workspaces.installedPacks}, ${installKey(p)})` }).where(eq(workspaces.id, a.workspaceId));
     });
-    await audit({ workspaceId: a.workspaceId, actor: a.userName, actorId: a.userId, action: "pack.uninstalled", target: p.name, ip: req.ip });
+    await audit({ workspaceId: a.workspaceId, actor: a.userName, actorId: a.userId, action: "department.uninstalled", target: p.name, ip: req.ip });
     return detail(p, false);
   });
 };

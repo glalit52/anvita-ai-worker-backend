@@ -12,6 +12,9 @@ import { workspaces } from "../db/schema.js";
  *  - security.retentionDays conversation content older than this is deleted (audit is kept)
  *  - security.piiRedaction  mask Aadhaar, PAN, phone, card and bank numbers in run logs and audit
  *  - security.domainCapture new sign-ups from the workspace's domains join it as members
+ *  - compliance.mode        "healthcare" or "regulated": regulated-data mode. PII redaction is always
+ *                           on, every action that sends data outside Anvita needs a human approval,
+ *                           and web search is off (unless compliance.allowWeb is true)
  */
 
 export interface SecurityPolicy {
@@ -21,7 +24,13 @@ export interface SecurityPolicy {
   retentionDays: number | null;
   piiRedaction: boolean;
   domainCapture: boolean;
+  /** Regulated-data mode (healthcare and similar). */
+  regulated: boolean;
+  /** In regulated mode, whether agents may still search the web. */
+  allowWeb: boolean;
 }
+
+export const REGULATED_MODES = ["healthcare", "regulated"];
 
 const cache = new Map<string, { at: number; policy: SecurityPolicy }>();
 
@@ -39,8 +48,10 @@ export function policyFrom(settings: Record<string, unknown>): SecurityPolicy {
     ipAllowlist: settings["security.ipAllowlist"] === true && ranges.length ? ranges : null,
     sessionHours: num(settings["security.sessionHours"]),
     retentionDays: num(settings["security.retentionDays"]),
-    piiRedaction: settings["security.piiRedaction"] === true,
+    piiRedaction: settings["security.piiRedaction"] === true || REGULATED_MODES.includes(String(settings["compliance.mode"] ?? "")),
     domainCapture: settings["security.domainCapture"] === true,
+    regulated: REGULATED_MODES.includes(String(settings["compliance.mode"] ?? "")),
+    allowWeb: !REGULATED_MODES.includes(String(settings["compliance.mode"] ?? "")) || settings["compliance.allowWeb"] === true,
   };
 }
 

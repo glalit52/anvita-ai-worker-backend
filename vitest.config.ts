@@ -5,7 +5,7 @@ export default defineConfig({
     globalSetup: ["./test/global-setup.ts"],
     env: {
       NODE_ENV: "test",
-      LOG_LEVEL: "silent",
+      LOG_LEVEL: process.env.TEST_LOG ?? "silent",
       MODEL_PROVIDER: "scripted",
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://anvita:anvita@localhost:5432/anvita_test",
       RATE_LIMIT_PER_MINUTE: "100000",
@@ -18,6 +18,7 @@ export default defineConfig({
       WEB_URL: "http://web.test",
       VOICE_WAIT_MS: "0",
       WORKFLOW_CHUNK_MS: "1000",
+      PLATFORM_ADMIN_EMAILS: "root@anvita-ops.test",
     },
     // Tests share one database; run files sequentially.
     fileParallelism: false,

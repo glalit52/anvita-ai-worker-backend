@@ -7,6 +7,7 @@ import { searchKnowledge } from "../../services/knowledge.js";
 import { appTool, runConnector } from "./app-tool.js";
 import { DOMAIN_TOOL_SPECS } from "../../domains/tools.js";
 import type { ToolContext, ToolDef, ToolResult } from "./types.js";
+import { DOMAIN_TOOLS } from "./domain.js";
 import { assertPublicUrl } from "../../lib/net.js";
 
 const str = (description: string) => ({ type: "string", description });
@@ -353,8 +354,8 @@ const MORE_TOOLS: ToolDef[] = [
     },
   },
 ];
-TOOLS.push(...MORE_TOOLS);
-// Domain AI Employee packs (security, compliance, tax, HRMS, finance, healthcare, …).
+TOOLS.push(...MORE_TOOLS, ...DOMAIN_TOOLS);
+// Department library tools (security, compliance, tax, HRMS, finance, healthcare, …).
 TOOLS.push(...DOMAIN_TOOL_SPECS.map(appTool));
 
 /** Fetch a public page as text (SSRF-guarded, size- and time-limited). */

@@ -66,7 +66,11 @@ export async function policyGate(run: Run, tool: ToolDef, input: Record<string, 
     return { kind: "proceed", input: existing.payload as Record<string, unknown> }; // may contain human edits
   }
   const facts = { action: tool.action, app: tool.appId, actor: ctx.actor.type, side_effect: tool.sideEffect, ...(tool.facts?.(input, ctx) ?? {}) };
-  const decision: Decision = tool.sideEffect === "none" ? { effect: "allow", reason: "" } : await evaluatePolicies(run.workspaceId, tool.action, tool.sideEffect, facts);
+  let decision: Decision = tool.sideEffect === "none" ? { effect: "allow", reason: "" } : await evaluatePolicies(run.workspaceId, tool.action, tool.sideEffect, facts);
+  // Regulated-data mode: nothing leaves Anvita without a person looking at it first.
+  if (decision.effect === "allow" && tool.sideEffect === "external" && (await securityPolicy(run.workspaceId)).regulated) {
+    decision = { effect: "approve", reason: "Regulated-data mode: a person reviews everything sent outside Anvita", approvers: "Admin" };
+  }
   if (decision.effect === "deny") {
     await audit({ workspaceId: run.workspaceId, actor: ctx.actor.name, actorType: ctx.actor.type, action: "policy.denied", target: `${tool.action} · ${decision.policyName ?? "default"}`, payload: { runId: run.id } });
     return { kind: "denied", reason: decision.reason };

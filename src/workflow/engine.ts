@@ -15,7 +15,7 @@ import { HANDOFF_TOOL } from "../runtime/tools/handoff.js";
 import { workspaceRegistry, type Registry } from "../runtime/tools/registry.js";
 import type { ToolDef } from "../runtime/tools/types.js";
 import { artifactCard } from "../services/artifacts.js";
-import { charge, checkUsageThresholds, tokenCredits } from "../services/credits.js";
+import { BudgetExceeded, charge, checkUsageThresholds, enforceRunBudget, tokenCredits } from "../services/credits.js";
 import { searchKnowledge } from "../services/knowledge.js";
 import { notify } from "../services/notifications.js";
 import { serializeRun } from "../services/serializers.js";
@@ -841,6 +841,12 @@ export async function advanceWorkflow(run: Run, log: FastifyBaseLogger) {
       if (!ready.length) break;
       state.nodeRuns = (state.nodeRuns ?? 0) + ready.length;
       if (state.nodeRuns > config.WORKFLOW_MAX_STEPS) return finishWorkflow(ex, "failed", `Step limit (${config.WORKFLOW_MAX_STEPS}) reached`);
+      try {
+        await enforceRunBudget(run.workspaceId, run.id);
+      } catch (e) {
+        if (e instanceof BudgetExceeded) return finishWorkflow(ex, "failed", e.message);
+        throw e;
+      }
       for (const n of ready) if (state.nodes[n.id]?.status === "waiting") retried.add(n.id);
       const results = await Promise.all(ready.map((n) => runNode(ex, n)));
       account();

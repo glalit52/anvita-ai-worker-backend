@@ -12,6 +12,7 @@ import { enqueue } from "../jobs/queue.js";
 import { audit } from "../services/audit.js";
 import { ingestDocument, searchKnowledge } from "../services/knowledge.js";
 import { serializeKb, serializeMemory, serializeSkill } from "../services/serializers.js";
+import { installPack, listPacks, uninstallPack } from "../services/packs.js";
 
 /** Skill packs shipped with the product; installing one adds its skills to the workspace. */
 export const SKILL_PACKS: Record<string, { name: string; description: string; tools: string[] }[]> = {
@@ -186,6 +187,14 @@ export const knowledgeRoutes: FastifyPluginAsyncZod = async (app) => {
     const [s] = await db.delete(skills).where(and(eq(skills.id, req.params.id), eq(skills.workspaceId, a.workspaceId))).returning();
     assertFound(s, "Skill");
     return reply.status(204).send();
+  });
+
+  // ─── Department packs (marketplace) ───
+  app.get("/packs", { preHandler: app.authorize("workspace:read"), schema: { tags: ["packs"] } }, async (req) => ({ data: await listPacks(auth(req).workspaceId) }));
+  app.post("/packs/:id/:action", { preHandler: app.authorize("workspace:manage"), schema: { tags: ["packs"], params: z.object({ id: z.string(), action: z.enum(["install", "uninstall"]) }) } }, async (req) => {
+    const a = auth(req);
+    const actor = { userId: a.userId, name: a.userName };
+    return req.params.action === "install" ? installPack(a.workspaceId, req.params.id, actor) : uninstallPack(a.workspaceId, req.params.id, actor);
   });
 
   app.get("/skill-packs", { preHandler: app.authorize("workspace:read"), schema: { tags: ["memory"] } }, async (req) => {

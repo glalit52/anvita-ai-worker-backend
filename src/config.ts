@@ -22,6 +22,10 @@ const schema = z.object({
   /** HMAC secret for access tokens. Must be >= 32 chars in production. */
   JWT_SECRET: z.string().min(16).default("dev-only-insecure-jwt-secret-change-me"),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().default(15 * 60),
+  /** Comma-separated emails that are platform super admins (bootstrap; more staff are added in /admin). */
+  PLATFORM_ADMIN_EMAILS: z.string().default(""),
+  /** Platform staff must sign in with 2-step verification or SSO. Only turn off for local development. */
+  PLATFORM_REQUIRE_MFA: z.string().default("true").transform((v) => v !== "false"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().default(30),
   /** 32-byte key (base64 or hex) used to encrypt connection credentials at rest. */
   ENCRYPTION_KEY: z.string().default("ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE="),

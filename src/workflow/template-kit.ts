@@ -1,6 +1,6 @@
-import type { Template, WorkerEdge, WorkerNode } from "../contracts/web.js";
+import type { InteractionType, Template, WorkerEdge, WorkerNode } from "../contracts/web.js";
 
-/** Building blocks for executable workflow templates (core and domain packs). */
+/** Helpers for declaring executable workflow templates (shared by templates.ts and employees.ts). */
 
 export interface WorkflowTemplate {
   meta: Template;
